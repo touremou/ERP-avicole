@@ -27,6 +27,9 @@ use Illuminate\Support\Facades\Log;
  */
 class SyncController extends Controller
 {
+    /** Recouvrement du curseur de synchronisation (cf. pull()). */
+    private const RECOUVREMENT_SECONDES = 60;
+
     /**
      * Colonnes exposées au terrain par entité (liste blanche stricte —
      * on ne sérialise JAMAIS un modèle entier vers l'extérieur).
@@ -36,7 +39,10 @@ class SyncController extends Controller
      * (relations préchargées pour ces attributs), full (envoi INTÉGRAL du
      * périmètre, `since` ignoré — pour une liste de travail dont on sort sans
      * tombstone), finances (colonnes de MONTANT de la liste blanche, retirées
-     * pour un profil qui ne voit pas l'argent — gate finances.voir).
+     * pour un profil qui ne voit pas l'argent — gate finances.voir),
+     * toujours (statuts renvoyés à chaque synchro), precharge (méthode statique
+     * du modèle qui calcule les attributs dérivés EN GROUPE), reduit (gate +
+     * liste blanche plus courte pour un métier voisin).
      *
      * @var array<string, array{model: class-string, columns: array<int, string>}>
      */
@@ -75,6 +81,18 @@ class SyncController extends Controller
             // pas en base — le téléphone gardait l'état du jour de leur dernière
             // modification (pas de collecte proposée, stade figé).
             'toujours' => [Batch::STATUS_ACTIF],
+            'precharge' => 'prechargerPourLeTerrain',
+            // La RÉCEPTION D'ALIMENT impute un achat à un lot : le magasinier et
+            // l'agent provenderie ont le droit de la saisir, sans module Élevage.
+            // Leur téléphone recevait zéro lot — l'écran s'ouvrait sur une liste
+            // vide. Ils reçoivent de quoi CHOISIR le lot, rien de son suivi.
+            'reduit' => [
+                'gate'      => ['provenderie.C', 'logistique.C'],
+                'columns'   => ['id', 'uuid', 'code', 'status', 'species_id', 'production_type_id',
+                                'initial_quantity', 'updated_at'],
+                'append'    => ['feed_phases'],
+                'precharge' => null,
+            ],
         ],
         'buildings' => [
             'model'   => Building::class,
@@ -270,9 +288,10 @@ class SyncController extends Controller
             // proposait PAC/effilé et les plumes pour un ordre d'ovins.
             // + CARCASSE_A_DECOUPER : la découpe ne liste plus un ordre déjà
             // entièrement découpé (SlaughterOrder::carcasseADecouper).
-            'append'  => ['cuts', 'blocage', 'presentations', 'byproduct_types', 'carcasse_a_decouper'],
+            'append'  => ['cuts', 'blocage', 'blocage_jusquau', 'presentations', 'byproduct_types', 'carcasse_a_decouper'],
             'with'    => ['batch.species', 'result'],
             'toujours' => ['planifie'],
+            'precharge' => 'prechargerPourLeTerrain',
         ],
         'formulas' => [
             'model'   => \App\Models\Formula::class,
@@ -425,9 +444,27 @@ class SyncController extends Controller
             'since' => 'nullable|date',
         ]);
 
-        $since = isset($validated['since']) ? Carbon::parse($validated['since']) : null;
+        /*
+         * LE CURSEUR SE PREND AVANT DE LIRE, ET SE RECOUVRE.
+         *
+         * L'heure rendue au téléphone (son prochain `since`) était prise APRÈS
+         * les requêtes. Tout ce qui s'enregistrait pendant la lecture portait
+         * une date antérieure au curseur sans figurer dans la réponse : le
+         * téléphone ne le recevait jamais, jusqu'à la modification suivante.
+         * Même trou à la seconde près (`updated_at` n'a pas de fraction) et pour
+         * une transaction longue, datée au début mais visible à la fin.
+         *
+         * On relit donc la dernière minute : un enregistrement reçu deux fois
+         * s'écrase à l'identique, un enregistrement manqué ne se voit pas.
+         */
+        $curseur = now();
+        $since = isset($validated['since'])
+            ? Carbon::parse($validated['since'])->subSeconds(self::RECOUVREMENT_SECONDES)
+            : null;
 
         $entities = [];
+        // Ce que ce compte a le droit de recevoir, entité par entité.
+        $perimetre = ['finances' => Gate::allows('finances.voir')];
 
         foreach (self::PULL_ENTITIES as $key => $config) {
             // Cloisonnement RBAC : on ne descend au terrain QUE les référentiels
@@ -435,11 +472,18 @@ class SyncController extends Controller
             // reçoit ainsi ni les lots (élevage) ni les formules (provenderie)…
             // 'gate' peut être un slug ou une liste (accès si l'un au moins passe).
             if (isset($config['gate'])) {
-                $gates = (array) $config['gate'];
-                $allowed = false;
-                foreach ($gates as $gate) {
-                    if (Gate::allows($gate)) { $allowed = true; break; }
+                $autorise = fn (array $portes) => collect($portes)->contains(fn ($porte) => Gate::allows($porte));
+                $allowed = $autorise((array) $config['gate']);
+
+                // Version RÉDUITE pour un métier voisin (cf. `reduit`) : le strict
+                // nécessaire à SA saisie, pas le référentiel de l'autre module.
+                if (! $allowed && ! empty($config['reduit']) && $autorise((array) $config['reduit']['gate'])) {
+                    $config = array_merge($config, $config['reduit']);
+                    $allowed = true;
+                    $perimetre[$key] = 'reduit';
                 }
+                $perimetre[$key] ??= $allowed;
+
                 if (! $allowed) {
                     // `forbidden` : le téléphone PURGE son miroir. Une liste vide
                     // ne suffisait pas — un droit retiré laissait hors ligne les
@@ -492,7 +536,12 @@ class SyncController extends Controller
                 // Attribut(s) dérivé(s) : on hydrate le modèle complet (la règle
                 // peut dépendre de colonnes hors liste blanche), puis on ne
                 // sérialise que la liste blanche + les attributs calculés.
-                $upserts = $query->get()->map(function ($record) use ($config) {
+                $records = $query->get();
+                if (! empty($config['precharge'])) {
+                    $model::{$config['precharge']}($records);
+                }
+
+                $upserts = $records->map(function ($record) use ($config) {
                     $row = [];
                     foreach ($config['columns'] as $column) {
                         $row[$column] = $record->getAttribute($column);
@@ -528,7 +577,11 @@ class SyncController extends Controller
         }
 
         return response()->json([
-            'server_time' => now()->toIso8601String(),
+            'server_time' => $curseur->toIso8601String(),
+            // Un droit ACCORDÉ ouvre une entité dont les enregistrements, plus
+            // anciens que `since`, ne descendraient jamais : le téléphone voit
+            // l'empreinte changer et repart d'un chargement complet.
+            'perimetre'   => md5(json_encode($perimetre)),
             'entities'    => $entities,
         ]);
     }

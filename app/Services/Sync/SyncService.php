@@ -775,8 +775,13 @@ class SyncService
         }
 
         $data = $v->validated();
-        // Source désactivée : refusée, comme au bureau.
-        if ($motif = \App\Models\WaterSource::refusDeReleve((int) $data['water_source_id'])) {
+        // Rejeu d'un relevé déjà enregistré : reconnu AVANT toute règle — la source
+        // a pu être désactivée entre l'envoi et son renvoi.
+        if (\App\Models\WaterReading::withoutGlobalScopes()->where('uuid', $data['uuid'])->exists()) {
+            return ['status' => 'already_synced'];
+        }
+        // Source désactivée avant le relevé : refusée, comme au bureau.
+        if ($motif = \App\Models\WaterSource::refusDeReleve((int) $data['water_source_id'], $data['reading_date'])) {
             return $this->invalid(['water_source_id' => [$motif]]);
         }
         $uuid = $data['uuid'];
@@ -2890,7 +2895,7 @@ class SyncService
             $source = \App\Models\WaterSource::lockForUpdate()->find($data['water_source_id']);
 
             // Source désactivée : ni relevé ni ravitaillement (WaterSource::refusDeReleve).
-            if ($motif = \App\Models\WaterSource::refusDeReleve($source->id)) {
+            if ($motif = \App\Models\WaterSource::refusDeReleve($source->id, $data['refill_date'])) {
                 return $this->invalid(['water_source_id' => [$motif]]);
             }
 
@@ -3001,25 +3006,11 @@ class SyncService
      */
     private function taskCreate(array $payload): array
     {
-        $employeeId = Auth::user()?->employee?->id;
-        if (! $employeeId) {
+        if (! \App\Actions\Task\CreatePersonalTask::autorise(Auth::user())) {
             return $this->denied();
         }
 
-        $v = Validator::make($payload, [
-            'uuid'           => 'required|uuid',
-            'title'          => 'required|string|max:255',
-            // Liste contrainte, comme au bureau (cf. TaskController::storeManual) :
-            // « string » acceptait n'importe quel libellé, et une tâche mal
-            // catégorisée devenait invisible de tous les filtres. Ce resserrement
-            // n'est possible QUE parce que le terrain reçoit désormais la même
-            // liste que le bureau — sinon il refuserait du travail déjà saisi, et
-            // un refus de synchronisation est terminal.
-            'category'       => ['required', \Illuminate\Validation\Rule::in(array_keys(\App\Models\TaskTemplate::CATEGORIES))],
-            'scheduled_date' => 'required|date',
-            'priority'       => 'nullable|in:basse,normale,haute,critique',
-            'description'    => 'nullable|string|max:500',
-        ]);
+        $v = Validator::make($payload, ['uuid' => 'required|uuid'] + \App\Actions\Task\CreatePersonalTask::regles());
 
         if ($v->fails()) {
             return $this->invalid($v->errors()->toArray());
@@ -3027,22 +3018,12 @@ class SyncService
 
         $data = $v->validated();
 
-        return DB::transaction(function () use ($data, $employeeId) {
+        return DB::transaction(function () use ($data) {
             if (\App\Models\TaskAssignment::withoutGlobalScopes()->where('uuid', $data['uuid'])->exists()) {
                 return ['status' => 'already_synced'];
             }
 
-            $task = \App\Models\TaskAssignment::create([
-                'uuid'              => $data['uuid'],
-                'title'             => $data['title'],
-                'category'          => $data['category'],
-                'employee_id'       => $employeeId,
-                'scheduled_date'    => $data['scheduled_date'],
-                'priority'          => $data['priority'] ?? 'normale',
-                'description'       => $data['description'] ?? null,
-                'status'            => 'a_faire',
-                'is_auto_generated' => false,
-            ]);
+            $task = app(\App\Actions\Task\CreatePersonalTask::class)->execute($data, Auth::user());
 
             return ['status' => 'success', 'server_id' => $task->id];
         });

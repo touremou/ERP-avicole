@@ -108,3 +108,25 @@ export function nourritAuBrut(lot: LotNourri): boolean {
 export function sortAuPaturage(lot: LotNourri): boolean {
   return lot.accepte_paturage ?? FAMILLES_PATURAGE.includes(String(lot.species_family ?? ''))
 }
+
+/**
+ * Un ordre est-il bloqué AUJOURD'HUI, d'après ce que le téléphone a reçu ?
+ * Un délai d'attente échu depuis la dernière synchro ne bloque plus.
+ */
+export function blocageDuJour(
+  ordre: { blocage?: string | null; blocage_jusquau?: string | null },
+  aujourdhui: string,
+): string | null {
+  if (!ordre.blocage) return null
+  return ordre.blocage_jusquau && ordre.blocage_jusquau < aujourdhui ? null : ordre.blocage
+}
+
+/**
+ * Recettes à proposer pour la culture récoltée. Les intrants sont des noms
+ * libres (« Paddy » pour du riz) : si AUCUNE ne correspond, on les montre
+ * toutes plutôt que d'en priver l'atelier (cf. CropRecipe::pour).
+ */
+export function recettesPour<T extends { intrants?: string[] }>(recettes: T[], culture: string | null | undefined): T[] {
+  const convenables = recettes.filter((r) => recetteConvient(r, culture))
+  return convenables.length > 0 ? convenables : recettes
+}

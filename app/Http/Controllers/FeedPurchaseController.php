@@ -15,6 +15,27 @@ use Exception;
 
 class FeedPurchaseController extends Controller
 {
+    /**
+     * RÉCEPTION D'ALIMENT, hors de la fiche du lot.
+     *
+     * La seule porte du bureau était la fiche d'une bande, qui exige le module
+     * Élevage. Le magasinier et l'agent provenderie ont le droit de réceptionner
+     * (aliment.receptionner) mais pas ce module : leur droit ne s'exerçait
+     * nulle part. Ils choisissent ici le lot destinataire — son code et ses
+     * aliments, rien de son suivi — comme sur le téléphone.
+     */
+    public function create()
+    {
+        $lots = \App\Models\Batch::imputable()->live()->with(['species', 'productionType'])->orderBy('code')->get();
+
+        return view('feed-purchases.create', [
+            'lots'         => $lots,
+            'alimentsDuLot' => $lots->mapWithKeys(fn ($l) => [$l->id => collect($l->feedPhases())->map(fn ($p) => ['valeur' => $p, 'libelle' => __($p)])]),
+            'fournisseurs' => Provider::active()->orderBy('name')->pluck('name'),
+            'poidsSac'     => (float) setting('general.feed_bag_weight', 50),
+        ]);
+    }
+
     public function store(StoreFeedPurchaseRequest $request, CreateFeedPurchase $createPurchase)
     {
         try {

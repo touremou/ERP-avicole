@@ -134,12 +134,6 @@
             </div>
         @endif
 
-        @if (session('warning'))
-            <div class="mb-6 p-4 bg-amber-50 border-l-4 border-amber-500 rounded-2xl shadow-sm text-left italic">
-                <p class="text-[10px] font-black text-amber-500 uppercase tracking-widest italic leading-none mb-1">{{ __("Attention") }}</p>
-                <p class="text-sm font-bold text-amber-700">{{ session('warning') }}</p>
-            </div>
-        @endif
 
         @if ($quarantine)
             <div class="mb-6 p-5 bg-rose-600 rounded-2xl shadow-lg text-left italic flex flex-col sm:flex-row sm:items-center justify-between gap-4">

@@ -20,6 +20,19 @@
             {{-- Lien Pointage ↔ Incidents : alerte incident ouvert + déclaration rattachée à CE pointage --}}
             @php $openIncidents = $check->batch->healthIncidents()->where('status', '!=', 'resolu')->count(); @endphp
             <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+                {{-- Un jour oublié se rattrape d'ici : « Suivi » mène à la fiche du
+                     jour quand elle existe déjà. --}}
+                @if($check->batch->isActive())
+                @can('elevage.C')
+                <form method="GET" action="{{ route('daily-checks.create') }}" class="flex items-center gap-2">
+                    <input type="hidden" name="batch_id" value="{{ $check->batch_id }}">
+                    <label class="text-[9px] font-black text-slate-500 uppercase tracking-widest">{{ __('Pointer un autre jour') }}
+                        <input type="date" name="date" required value="{{ today()->subDay()->toDateString() }}" max="{{ today()->toDateString() }}" class="bg-white border border-slate-200 rounded-xl px-2 py-1 text-[10px] font-black ml-1">
+                    </label>
+                    <button type="submit" class="px-3 py-2 bg-slate-900 text-white rounded-xl text-[9px] font-black uppercase tracking-widest border-none cursor-pointer">{{ __('Ouvrir') }}</button>
+                </form>
+                @endcan
+                @endif
                 @if($openIncidents > 0)
                     <a href="{{ route('health.incidents.index') }}" class="px-4 py-2 bg-rose-50 border border-rose-200 rounded-xl text-[9px] font-black text-rose-600 uppercase tracking-widest no-underline hover:bg-rose-100">
                         <i class="fa-solid fa-shield-virus mr-1"></i> {{ $openIncidents }} {{ __("incident(s) sanitaire(s) en cours sur ce lot") }}
@@ -97,8 +110,11 @@
                                 <label class="block text-[9px] font-black text-slate-400 uppercase mb-3 tracking-widest leading-none italic">
                                     {{ __("Type d'Aliment (Silo") }} : {{ $check->batch->type }})
                                 </label>
-                                <select name="feed_type" id="feed_type" required onchange="updateEditStats()"
+                                <select name="feed_type" id="feed_type" onchange="updateEditStats()"
                                         class="w-full p-4 bg-slate-50 border-none rounded-2xl font-black text-[10px] uppercase focus:ring-2 focus:ring-blue-500 shadow-inner appearance-none transition-all cursor-pointer italic text-left outline-none">
+                                    {{-- Sans cette option, corriger un pointage sans aliment y
+                                         inscrivait d'office la première phase de la liste. --}}
+                                    <option value="" data-stock="0" @selected(blank(old('feed_type', $check->feed_type)))>{{ __('— Aucun aliment —') }}</option>
                                     @foreach($phases ?? [] as $phaseName)
                                         @php
                                             $qtyInStock = $stockData[$phaseName] ?? 0;
@@ -594,6 +610,7 @@
             const maxAllowed = currentStockBirds + originalMortality;
 
             let newMortality = parseFloat(el('mortality').value) || 0;
+            el('feed_type').required = (parseFloat(el('feed_consumed').value) || 0) > 0;
 
             // Correction silencieuse (pas de alert()) + bannière inline
             if (newMortality > maxAllowed) {

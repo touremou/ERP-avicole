@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Batch\DeleteNaturalFeeding;
 use App\Actions\Batch\RecordGrazing;
 use App\Actions\Batch\RecordRawFeeding;
 use App\Models\Batch;
 use App\Models\GrazingSession;
+use App\Models\RawFeeding;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -34,6 +36,8 @@ class BatchNaturalFeedingController extends Controller
             'quantity_unit' => 'nullable|string|in:' . implode(',', \App\Models\RawFeeding::UNITES),
             'minutes_spent' => 'required|integer|min:1|max:720',
             'plot_id'       => ['nullable', 'integer', \App\Support\Ferme::existe('plots')],
+            'employee_id'   => ['nullable', 'integer', \App\Support\Ferme::employe()],
+            'uuid'          => 'nullable|uuid',
             'notes'         => 'nullable|string|max:500',
         ]);
 
@@ -57,6 +61,8 @@ class BatchNaturalFeedingController extends Controller
             'heads_back'     => 'required|integer|min:0',
             'herder_minutes' => 'nullable|integer|min:0|max:960',
             'plot_id'        => ['nullable', 'integer', \App\Support\Ferme::existe('plots')],
+            'employee_id'    => ['nullable', 'integer', \App\Support\Ferme::employe()],
+            'uuid'           => 'nullable|uuid',
             'zone'           => 'nullable|string|max:120',
             'notes'          => 'nullable|string|max:500',
         ]);
@@ -70,6 +76,9 @@ class BatchNaturalFeedingController extends Controller
             'heads_back'     => $donnees['heads_back'],
             'herder_minutes' => $donnees['herder_minutes'] ?? null,
             'plot_id'        => $donnees['plot_id'] ?? null,
+            'employee_id'    => $donnees['employee_id'] ?? null,
+            // Posé par le formulaire : un double clic ne crée qu'une sortie.
+            'uuid'           => $donnees['uuid'] ?? null,
             'zone'           => $donnees['zone'] ?? null,
             'notes'          => $donnees['notes'] ?? null,
         ], Auth::user());
@@ -77,5 +86,29 @@ class BatchNaturalFeedingController extends Controller
         return back()->with($sortie->manquants > 0 ? 'warning' : 'success', $sortie->manquants > 0
             ? __(':n tête(s) manquante(s) au retour — l’élevage est prévenu. À retrouver ou à déclarer.', ['n' => $sortie->manquants])
             : __('Sortie au pâturage enregistrée.'));
+    }
+
+    /** Saisie erronée : on la retire avec le coût qu'elle imputait, puis on ressaisit. */
+    public function destroyRawFeeding(Batch $batch, RawFeeding $rawFeeding, DeleteNaturalFeeding $action): RedirectResponse
+    {
+        return $this->supprimer($batch, $rawFeeding, $action);
+    }
+
+    public function destroyGrazing(Batch $batch, GrazingSession $grazing, DeleteNaturalFeeding $action): RedirectResponse
+    {
+        return $this->supprimer($batch, $grazing, $action);
+    }
+
+    private function supprimer(Batch $batch, RawFeeding|GrazingSession $saisie, DeleteNaturalFeeding $action): RedirectResponse
+    {
+        abort_unless($saisie->batch_id === $batch->id, 404);
+
+        if (Gate::denies('elevage.M')) {
+            return back()->with('error', __('Action non autorisée.'));
+        }
+
+        $action->execute($saisie);
+
+        return back()->with('success', __('Saisie supprimée : son coût n’est plus imputé au lot.'));
     }
 }

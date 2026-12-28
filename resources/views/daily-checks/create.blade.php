@@ -95,7 +95,7 @@
                     <div class="bg-white p-8 rounded-[3rem] shadow-sm border border-slate-100 flex flex-wrap md:flex-nowrap items-center justify-between gap-6 text-left">
                         <div class="flex-1">
                             <label class="block text-[10px] font-black text-slate-400 uppercase mb-2 ml-1 italic tracking-widest leading-none">Date du relevé</label>
-                            <input type="date" name="check_date" value="{{ date('Y-m-d') }}" max="{{ date('Y-m-d') }}" 
+                            <input type="date" name="check_date" value="{{ old('check_date', $jour->toDateString()) }}" max="{{ date('Y-m-d') }}" 
                                    class="font-black text-slate-800 border-none outline-none text-2xl bg-transparent focus:text-blue-600 p-0 transition-all cursor-pointer leading-none">
                         </div>
                         <div class="w-full md:w-64">
@@ -113,7 +113,7 @@
                          ci-dessous ne compte que l'aliment du stock. L'herbe apportée et
                          le pâturage se notent à part (fiche du lot, ou au terrain). --}}
                     @if($batch->accepteAlimentationBrute() || $batch->acceptePaturage())
-                    @php $naturel = $batch->alimentationNaturelleDuJour(); @endphp
+                    @php $naturel = $batch->alimentationNaturelleDuJour($jour); @endphp
                     <div class="bg-emerald-50 border border-emerald-100 rounded-[2rem] p-5 text-left">
                         <p class="text-[10px] font-black text-emerald-700 uppercase tracking-widest mb-2">🌿 {{ __("Aujourd'hui, hors stock") }}</p>
                         @forelse($naturel['distributions'] as $d)
@@ -169,7 +169,7 @@
                                 <label class="block text-[9px] font-black text-slate-400 uppercase mb-3 tracking-widest leading-none italic">
                                     Type d'Aliment (Silo : {{ $batch->feedSector() }})
                                 </label>
-                                <select name="feed_type" id="feed_type" required onchange="checkFeedStock()"
+                                <select name="feed_type" id="feed_type" onchange="checkFeedStock()"
                                         class="w-full p-4 bg-slate-50 border-none rounded-2xl font-black text-[10px] uppercase focus:ring-2 focus:ring-blue-500 shadow-inner italic outline-none appearance-none cursor-pointer">
                                     <option value="">-- CHOISIR L'ALIMENT --</option>
                                     @foreach($phases as $phaseName)
@@ -778,7 +778,10 @@
             const stock = parseFloat(document.getElementById('current_stock').value);
             const mortality = parseFloat(document.getElementById('mortality').value) || 0;
             const feed = parseFloat(document.getElementById('feed_consumed').value) || 0;
-            
+            // L'article n'est exigé que s'il y a eu de l'aliment
+            // (DailyCheck::erreursDeSaisie) : 0 kg pour un lot au pâturage.
+            document.getElementById('feed_type').required = feed > 0;
+
             const pct = stock > 0 ? (mortality / stock) * 100 : 0;
             const mortalityCard = document.getElementById('mortality-card');
             const mortalityPctSpan = document.getElementById('mortality-pct');

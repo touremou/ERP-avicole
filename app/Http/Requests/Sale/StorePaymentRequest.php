@@ -39,9 +39,10 @@ class StorePaymentRequest extends FormRequest
                 $validator->errors()->add('sale_id', "Impossible d'encaisser sur une vente {$sale->status}.");
             }
 
-            if ($sale && $sale->client && $sale->client->status !== 'actif') {
-                $validator->errors()->add('sale_id', "Le client {$sale->client->name} est {$sale->client->status} : encaissement bloqué.");
-            }
+            // Le STATUT du client n'entre pas en ligne de compte (décision de
+            // l'exploitation) : suspendre ou blacklister empêche de lui vendre
+            // (Client::creditRefusalReason), pas de recouvrer ce qu'il doit.
+            // Le bureau refusait son argent, le terrain l'acceptait.
 
             if ($sale && $this->amount > $sale->remaining_amount) {
                 $validator->errors()->add('amount',

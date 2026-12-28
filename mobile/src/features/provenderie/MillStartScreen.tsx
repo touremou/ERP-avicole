@@ -55,12 +55,18 @@ export function MillStartScreen() {
     })
   }, [])
 
+  // Une machine ou une formule rappelée de la dernière fois mais absente de la
+  // liste (en panne, désactivée) restait choisie SANS être visible : l'OP
+  // partait avec elle et revenait refusé.
+  const machinesChoisies = machineIds.filter((id) => machines.some((m) => m.id === id))
+  const formuleChoisie = formulas.some((f) => String(f.id) === formulaId)
+
   function toggleMachine(id: number) {
     setMachineIds((prev) => (prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id]))
   }
 
   const totalKg = nbBags * kgPerBag
-  const canSubmit = Boolean(formulaId) && Boolean(supervisorId) && machineIds.length > 0 && nbBags > 0
+  const canSubmit = formuleChoisie && Boolean(supervisorId) && machinesChoisies.length > 0 && nbBags > 0
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -71,7 +77,7 @@ export function MillStartScreen() {
       'mill_production.create',
       {
         formula_id: Number(formulaId),
-        machine_ids: machineIds,
+        machine_ids: machinesChoisies,
         nb_bags: nbBags,
         supervisor_id: Number(supervisorId),
       },

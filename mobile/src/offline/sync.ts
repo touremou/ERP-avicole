@@ -20,6 +20,7 @@ import { validateOp, OpValidationError } from './opRules'
 import { allows, OP_ACCESS, OpForbiddenError } from './access'
 import { t } from '../i18n'
 import type { MeResponse, OperationType, PullResponse } from '../api/types'
+import { perimetreChange } from './miroir'
 
 export type SyncState = 'idle' | 'syncing' | 'offline' | 'error'
 
@@ -390,9 +391,13 @@ async function pushOutbox(): Promise<void> {
 // qu'une entité nouvelle : les lots inchangés ne le recevaient jamais (la
 // traite listait alors encore des lots de volaille). Les lots virtuels, que le
 // serveur n'envoie plus, sont purgés par le même bootstrap.
-const PULL_SCHEMA = 7
+// 8 : attributs ajoutés APRÈS la 7 sans la relever (intrants des recettes,
+// gammes, sous-produits et carcasse restante des ordres) — les enregistrements
+// inchangés ne les recevaient pas. Le serveur tient désormais l'empreinte de ce
+// qu'il sert (tests/Feature/PullSchemaIsBumpedTest) : l'oubli fait échouer la CI.
+const PULL_SCHEMA = 8
 
-async function pullDelta(): Promise<void> {
+async function pullDelta(relance = false): Promise<void> {
   // Nouvelle entité côté serveur → on repart d'un bootstrap complet une fois.
   const schema = await getMeta<number>('pull_schema')
   if (schema !== PULL_SCHEMA) {
@@ -402,6 +407,14 @@ async function pullDelta(): Promise<void> {
 
   const since = (await getMeta<string>('last_pull_at')) ?? null
   const response: PullResponse = await api.syncPull(since)
+
+  // Droits changés depuis la dernière synchro : un module ACCORDÉ ouvre des
+  // enregistrements plus anciens que `since`, qu'un delta ne rapatrie jamais.
+  const perimetre = await getMeta<string>('pull_perimetre')
+  if (since !== null && !relance && perimetreChange(perimetre, response.perimetre)) {
+    await db.meta.delete('last_pull_at')
+    return pullDelta(true)
+  }
 
   const {
     batches, buildings, stocks, clients, products, production_types,
@@ -571,6 +584,7 @@ async function pullDelta(): Promise<void> {
   noteServerTime(response.server_time)
 
   await setMeta('last_pull_at', response.server_time)
+  if (response.perimetre) await setMeta('pull_perimetre', response.perimetre)
 }
 
 /** Miroir local des notifications (lecture hors-ligne du centre d'alertes). */

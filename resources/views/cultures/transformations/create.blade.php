@@ -100,7 +100,7 @@
                                     data-crop="{{ $h->cropCycle?->crop_name }}"
                                     data-cycle="{{ $h->crop_cycle_id }}"
                                     data-item="{{ $h->stock_item_name }}"
-                                    data-recettes="{{ $recipes->filter(fn ($r) => $r->convientA($h->cropCycle?->crop_name))->pluck('id')->implode(',') }}"
+                                    data-recettes="{{ \App\Models\CropRecipe::pour($recipes, $h->cropCycle?->crop_name)->pluck('id')->implode(',') }}"
                                     @selected(old('harvest_id') == $h->id)>
                                     {{ $h->harvest_date->format('d/m/Y') }} — {{ $h->cropCycle?->crop_name }}
                                     ({{ number_format($h->effective_weight_kg, 1, ',', ' ') }} kg

@@ -13,6 +13,7 @@ import { dateLocale, t } from '../../i18n'
 import { NumberStepper } from '../../ui/NumberStepper'
 import { VoiceDictation } from '../../ui/VoiceDictation'
 import type { RefBatch, RefSlaughterOrder } from '../../api/types'
+import { blocageDuJour } from '../../offline/eligibilite'
 
 /** Statuts d'un ordre où le terrain n'a rien à faire (SlaughterOrder). */
 const LIBELLES_STATUT: Record<string, string> = { annule: 'annulé', bloque: 'bloqué', en_cours: 'en cours d’exécution' }
@@ -141,19 +142,7 @@ export function SlaughterScreen() {
     )
   }
 
-  // Lot en quarantaine, sous délai d'attente ou plus actif : le serveur
-  // refuserait l'abattage (SlaughterService) — on le dit avant la saisie.
-  if (!alreadyQueued && order.status === 'planifie' && order.blocage) {
-    return (
-      <div className="screen-center">
-        <p className="big">⛔ {t('Abattage impossible aujourd’hui')}</p>
-        <p className="muted">{order.blocage}</p>
-        <button type="button" className="btn-secondary" onClick={() => navigate('/')}>
-          {t('Retour à l’accueil')}
-        </button>
-      </div>
-    )
-  }
+  const blocage = blocageDuJour(order, new Date().toISOString().slice(0, 10))
 
   if (order.status !== 'planifie' || alreadyQueued) {
     const closed = Boolean(order.closed_at)
@@ -199,6 +188,14 @@ export function SlaughterScreen() {
         {batch ? `${t('Lot :code', { code: batch.code })} · ` : ''}
         {t(':qty sujets planifiés', { qty: order.planned_quantity })} · {new Date().toLocaleDateString(dateLocale())}
       </p>
+
+      {/* Lot en quarantaine, sous délai d'attente ou plus actif, D'APRÈS la
+          dernière synchro : on avertit, sans fermer l'écran. Hors ligne, une
+          quarantaine levée ce matin interdisait un abattage légitime ; si le
+          blocage tient, le serveur refuse (SlaughterService). */}
+      {blocage && (
+        <p className="error">⛔ {blocage} {t('Ne continuez que si ce blocage a été levé depuis votre dernière synchronisation : sinon le serveur refusera.')}</p>
+      )}
 
       <label>{t('Gamme de sortie carcasse')}</label>
       <div className="chip-row">

@@ -75,7 +75,7 @@ export function HealthCareScreen() {
   const propositions = produitsProposes(suivi, type)
   useEffect(() => {
     if (!suivi.modes.includes(mode)) setMode(suivi.modes[0] ?? '')
-  }, [suivi.modes.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [suivi.modes.join('|'), mode]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const canSubmit = Boolean(selectedBatch) && productName.trim() !== '' && !expired && mode !== ''
 

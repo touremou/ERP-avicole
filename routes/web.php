@@ -177,6 +177,8 @@ Route::middleware(['auth'])->group(function () {
         // terrain : herbe coupée apportée, sortie au pâturage (même action).
         Route::post('/{batch}/raw-feedings', [\App\Http\Controllers\BatchNaturalFeedingController::class, 'storeRawFeeding'])->name('raw_feedings.store')->where('batch', '[0-9]+')->middleware('can:C');
         Route::post('/{batch}/grazings', [\App\Http\Controllers\BatchNaturalFeedingController::class, 'storeGrazing'])->name('grazings.store')->where('batch', '[0-9]+')->middleware('can:C');
+        Route::delete('/{batch}/raw-feedings/{rawFeeding}', [\App\Http\Controllers\BatchNaturalFeedingController::class, 'destroyRawFeeding'])->name('raw_feedings.destroy')->where('batch', '[0-9]+')->middleware('can:M');
+        Route::delete('/{batch}/grazings/{grazing}', [\App\Http\Controllers\BatchNaturalFeedingController::class, 'destroyGrazing'])->name('grazings.destroy')->where('batch', '[0-9]+')->middleware('can:M');
 
         // S-16 corrigé : syncAllStocks est une opération admin (recalcule TOUS les lots)
         Route::post('/sync-stocks', 'syncAllStocks')->name('sync_stocks')->middleware('can:S');
@@ -626,10 +628,9 @@ Route::middleware(['auth'])->group(function () {
 
     // ─── ACHATS ALIMENT ───
     Route::prefix('feed-purchases')->name('feed-purchases.')->controller(FeedPurchaseController::class)->group(function () {
-        // Ni `index` ni `create` n'ont jamais été écrites, et aucun écran ne les
-        // appelle : un ravitaillement se saisit depuis la fiche de bande, où il a
-        // son contexte (lot, phase, secteur). Deux routes qui n'auraient su que
-        // renvoyer une erreur.
+        // Pas d'`index`. `create` : la réception hors de la fiche du lot, pour
+        // qui réceptionne sans le module Élevage (magasin, provenderie).
+        Route::get('/reception', 'create')->name('create')->middleware('can:aliment.receptionner');
         // Provenderie OU magasin (Gate aliment.receptionner), comme au terrain.
         Route::post('/', 'store')->name('store')->middleware('can:aliment.receptionner');
         Route::get('/{feed_purchase}/edit', 'edit')->name('edit')->middleware('can:M');
@@ -1155,6 +1156,8 @@ Route::middleware(['auth'])->group(function () {
         // Routes littérales EN PREMIER (avant {task})
         Route::post('/generate', 'generate')->name('generate')->middleware('can:M');
         Route::post('/store', 'storeManual')->name('store')->middleware('can:C');
+        // Sa propre liste : tout employé, comme au terrain (CreatePersonalTask).
+        Route::post('/personnelle', 'storePersonal')->name('store_personal');
         Route::get('/templates', 'templates')->name('templates')->middleware('can:M');
         Route::post('/templates', 'storeTemplate')->name('templates.store')->middleware('can:M');
         // Routes avec template paramétrisé

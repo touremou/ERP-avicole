@@ -50,16 +50,6 @@ export function MillCompleteScreen() {
     )
   }
 
-  // Machine en panne : la clôture serait refusée — on le dit avant.
-  if (production.blocage_de_cloture) {
-    return (
-      <div className="screen-center">
-        <p className="big">⛔ {t('Clôture impossible')}</p>
-        <p className="muted">{production.blocage_de_cloture}</p>
-      </div>
-    )
-  }
-
   if (saved) {
     return (
       <div className="screen-center">
@@ -83,6 +73,11 @@ export function MillCompleteScreen() {
         <p className="error">{t('Cet OP est déjà « :status » — rien à clôturer.', { status: production.status })}</p>
       ) : (
         <>
+          {/* Machine en panne d'après la dernière synchro : avertir sans fermer
+              l'écran — elle a pu être réparée depuis. Le serveur tranche. */}
+          {production.blocage_de_cloture && (
+            <p className="error">⛔ {production.blocage_de_cloture} {t('Ne continuez que si ce blocage a été levé depuis votre dernière synchronisation : sinon le serveur refusera.')}</p>
+          )}
           <p className="muted">
             {t("La clôture déstocke les matières premières de la formule et crédite le silo d'aliment fini au coût de revient. En cas de stock MP insuffisant ou de machine en panne, le serveur refusera au push (bac « À corriger »).")}
           </p>

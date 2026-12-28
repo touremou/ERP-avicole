@@ -12,6 +12,7 @@ import { onSyncChange } from '../../offline/sync'
 import { safeLoad } from '../../offline/safeLoad'
 import type { RefBatch, RefCropCycle, RefMillProduction, RefSlaughterOrder } from '../../api/types'
 import { estLotReel } from '../../offline/virtuels'
+import { blocageDuJour } from '../../offline/eligibilite'
 
 export interface FieldTasks {
   batches: RefBatch[]
@@ -82,13 +83,15 @@ export function useFieldTasks(): FieldTasks {
 
       setCropCycles(await db.ref_crop_cycles.where('status').anyOf('en_cours', 'recolte').toArray())
       const orders = await db.ref_slaughter_orders.where('status').equals('planifie').toArray()
-      // Un ordre BLOQUÉ (lot en quarantaine, sous délai d'attente, plus
-      // actif) n'est pas « à exécuter » : le serveur le refuserait.
-      setSlaughterOrders(orders.filter((o) => !executedOrders.has(o.id) && !o.blocage))
+      // Les BLOQUÉS (lot en quarantaine, machine en panne…) restent listés,
+      // signalés par l'écran et après les autres : retirés, ils disparaissaient
+      // d'un téléphone hors ligne même une fois le blocage levé.
+      const jour = new Date().toISOString().slice(0, 10)
+      const bloquesALaFin = <T,>(liste: T[], bloque: (x: T) => boolean) =>
+        [...liste.filter((x) => !bloque(x)), ...liste.filter(bloque)]
+      setSlaughterOrders(bloquesALaFin(orders.filter((o) => !executedOrders.has(o.id)), (o) => blocageDuJour(o, jour) !== null))
       const ops = await db.ref_mill_productions.where('status').anyOf('Planifié', 'En cours').toArray()
-      // Un OP dont une machine est en panne n'est pas « à clôturer » : le
-      // serveur refuserait la clôture (MillProduction::blocageDeCloture).
-      setMillProductions(ops.filter((op) => !completedOps.has(op.id) && !op.blocage_de_cloture))
+      setMillProductions(bloquesALaFin(ops.filter((op) => !completedOps.has(op.id)), (op) => Boolean(op.blocage_de_cloture)))
     }
 
     void safeLoad('champ:taches', load)

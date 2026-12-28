@@ -69,6 +69,7 @@ class SaleController extends Controller
                         ->whereHas('building', fn($q) => $q->physical())
                         ->with(['building', 'species'])
                         ->get();
+        Batch::prechargerBlocages($batches);
                         
         $stocks  = Stock::where('current_quantity', '>', 0)->get();
 

@@ -124,7 +124,7 @@ class UtilityController extends Controller
             'notes'                  => 'nullable|string|max:500',
         ]);
 
-        if ($motif = \App\Models\WaterSource::refusDeReleve((int) $validated['water_source_id'])) {
+        if ($motif = \App\Models\WaterSource::refusDeReleve((int) $validated['water_source_id'], $validated['reading_date'])) {
             return back()->withErrors(['water_source_id' => $motif])->withInput();
         }
 
@@ -147,7 +147,7 @@ class UtilityController extends Controller
         ]);
 
         // Source désactivée : ni relevé ni ravitaillement (WaterSource::refusDeReleve).
-        if ($motif = WaterSource::refusDeReleve($source->id)) {
+        if ($motif = WaterSource::refusDeReleve($source->id, $validated['refill_date'])) {
             return back()->withErrors(['water_source_id' => $motif]);
         }
 

@@ -52,6 +52,7 @@ class DispatchController extends Controller
         $stocks  = Stock::where('current_quantity', '>', 0)->get();
         // Tous les lots actifs, toutes espèces, sont expédiables sur pied.
         $batches = Batch::active()->live()->with(['building', 'species'])->get();
+        Batch::prechargerBlocages($batches);
 
         // Récepteurs proposables : employés disposant d'un compte ACTIF avec
         // accès au module logistique (ils pourront se connecter pour valider).
