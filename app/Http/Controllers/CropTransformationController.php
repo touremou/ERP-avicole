@@ -211,7 +211,22 @@ class CropTransformationController extends Controller
 
         // Rendement recalculé pour rester cohérent avec les quantités saisies.
         $input = (float) $validated['input_quantity'];
-        $validated['yield_percent'] = $input > 0 ? round((float) $validated['output_quantity'] / $input * 100, 2) : 0;
+        $output = (float) $validated['output_quantity'];
+        $validated['yield_percent'] = $input > 0 ? round($output / $input * 100, 2) : 0;
+
+        // Les règles et le coût de la création (RecordCropTransformation) :
+        // 200 kg corrigés en 400 gardaient le coût matière de 200, et le
+        // produit fini un prix de revient deux fois trop bas.
+        if ($motif = \App\Actions\Crop\RecordCropTransformation::rendementAberrant($input, $output, $validated['input_unit'] ?? $cropTransformation->input_unit, $validated['output_unit'] ?? $cropTransformation->output_unit)) {
+            return back()->withInput()->withErrors(['output_quantity' => $motif]);
+        }
+        $engageAvant = (float) $cropTransformation->input_quantity;
+        $validated['input_cost'] = $engageAvant > 0
+            ? round((float) $cropTransformation->input_cost * $input / $engageAvant, 2)
+            : (float) $cropTransformation->input_cost;
+        $validated['output_unit_cost'] = $output > 0
+            ? round(($validated['input_cost'] + (float) ($validated['production_cost'] ?? $cropTransformation->production_cost ?? 0)) / $output, 2)
+            : null;
 
         // Une seule transaction : si la correction demande plus de matière que
         // le stock n'en a (sortie stricte de l'observateur), RIEN n'est gardé —

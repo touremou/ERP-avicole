@@ -63,6 +63,17 @@
                                     @endforeach
                                 </select>
                             </div>
+                            @if($treasuryAccounts->isNotEmpty())
+                            <div class="space-y-2">
+                                <label class="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-2">{{ __("Compte de trésorerie") }}</label>
+                                <select name="treasury_account_id" class="w-full bg-slate-50 border-none rounded-2xl p-4 text-xs font-black uppercase shadow-inner outline-none appearance-none cursor-pointer">
+                                    <option value="">{{ __("Auto (selon le mode)") }}</option>
+                                    @foreach($treasuryAccounts as $acc)
+                                        <option value="{{ $acc->id }}" @selected((int) old('treasury_account_id', $expense->treasury_account_id) === $acc->id)>{{ $acc->name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            @endif
                         </div>
                     </div>
                 </div>

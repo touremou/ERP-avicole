@@ -24,11 +24,16 @@ class ExpenseObserver
 
         // Décaissement à la validation ; contre-passation si la dépense quitte
         // l'état « valide » (retour en attente, annulation).
-        if ($expense->wasRecentlyCreated || $expense->wasChanged('status') || $expense->wasChanged('amount')) {
+        // La date, le mode et le compte décident aussi de l'écriture : un plein
+        // re-daté changeait de mois au résultat et pas en trésorerie.
+        $reecrire = $expense->wasChanged(['amount', 'expense_date', 'payment_method', 'treasury_account_id']);
+        if ($expense->wasRecentlyCreated || $expense->wasChanged('status') || $reecrire) {
             if ($expense->status === 'valide') {
                 // Un changement de montant sur une dépense déjà comptabilisée :
                 // on contre-passe puis on re-poste au nouveau montant.
-                if ($expense->wasChanged('amount') && ! $expense->wasRecentlyCreated) {
+                // (`wasRecentlyCreated` reste vrai sur l'objet tout au long de la
+                // requête : il masquait une correction faite dans la foulée.)
+                if ($reecrire) {
                     $posting->reverseFor($expense);
                 }
                 $posting->postExpense($expense);

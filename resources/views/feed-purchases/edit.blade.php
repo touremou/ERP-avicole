@@ -23,8 +23,10 @@
             <form action="{{ route('feed-purchases.update', $feedPurchase->id) }}" method="POST" 
                   class="bg-white p-10 rounded-[3.5rem] shadow-2xl border border-slate-100 space-y-8"
                   x-data="{ 
-                      quantity: {{ $feedPurchase->quantity }},
-                      totalPrice: {{ $feedPurchase->unit_price }},
+                      quantity: {{ (float) old('quantity', $feedPurchase->quantity) }},
+                      {{-- Le montant TOTAL : pré-rempli du prix unitaire, corriger
+                           la seule date divisait l'achat par sa quantité. --}}
+                      totalPrice: {{ (float) old('unit_price', $feedPurchase->total_price) }},
                       get unitCost() { return this.quantity > 0 ? Math.round(this.totalPrice / this.quantity) : 0 }
                   }">
                 @csrf
@@ -46,16 +48,14 @@
                         <label class="block text-[10px] font-black text-slate-400 uppercase ml-2 italic tracking-widest">{{ __("Désignation de l'Article") }}</label>
                         <select name="feed_type" required class="w-full bg-slate-50 border-none rounded-2xl p-5 text-sm font-black uppercase focus:ring-4 focus:ring-blue-500/10 shadow-inner appearance-none transition-all italic text-slate-800 cursor-pointer">
                             @php
-                                $isLayerType = in_array($batch->type, ['Ponte', 'Reproducteur']);
-                                $phases = $isLayerType
-                                    ? ['Ponte Démarrage (Poussin)', 'Ponte Croissance (Poulette)', 'Ponte 1 (Pic de ponte)', 'Ponte 2 (Entretien)']
-                                    : ['Chair Démarrage', 'Chair Croissance', 'Chair Finition'];
+                                // Les aliments du secteur du lot — ruminants et poissons compris.
+                                $phases = $feedPurchase->category === 'Aliment' ? $batch->feedPhases() : [];
                                 $currentValue = trim($feedPurchase->feed_type);
                             @endphp
 
                             <option value="">-- {{ __("CHOISIR L'ALIMENT") }} --</option>
                             @foreach($phases as $phase)
-                                <option value="{{ $phase }}" {{ ($currentValue === $phase || str_contains($currentValue, str_replace(['Chair ', 'Ponte '], '', $phase))) ? 'selected' : '' }}>
+                                <option value="{{ $phase }}" @selected($currentValue === $phase)>
                                     {{ $phase }}
                                 </option>
                             @endforeach
@@ -91,7 +91,7 @@
                 <div class="grid grid-cols-2 gap-8 bg-slate-900 p-8 rounded-[3rem] shadow-xl relative overflow-hidden">
                     {{-- QUANTITÉ (KG) --}}
                     <div class="relative z-10">
-                        <label class="block text-[10px] font-black text-blue-400 uppercase mb-4 text-center italic tracking-widest">{{ __("Poids Total (KG)") }}</label>
+                        <label class="block text-[10px] font-black text-blue-400 uppercase mb-4 text-center italic tracking-widest">{{ __("Quantité") }} ({{ __($feedPurchase->unit ?: 'KG') }})</label>
                         <input type="number" min="0" name="quantity" step="0.001" x-model="quantity" class="w-full bg-white/10 border-none rounded-2xl p-5 text-2xl font-black text-center text-white focus:ring-4 focus:ring-blue-500/30 transition-all italic">
                         <p class="text-[8px] text-slate-500 mt-3 text-center uppercase font-black italic">{{ __("Précision à 1 gramme (± 0.001)") }}</p>
                     </div>
@@ -100,13 +100,12 @@
                     <div class="relative z-10">
                         <label class="block text-[10px] font-black text-slate-500 uppercase mb-4 text-center italic tracking-widest">{{ __("Montant Payé") }} ({{ currency() }})</label>
                         <input type="number" min="0" name="unit_price" step="1" x-model="totalPrice" class="w-full bg-white/10 border-none rounded-2xl p-5 text-2xl font-black text-center text-white focus:ring-4 focus:ring-emerald-500/30 transition-all italic">
-                        <p class="text-[8px] text-emerald-500 mt-3 text-center uppercase font-black italic">{{ __("Coût") }} : <span x-text="unitCost.toLocaleString()"></span> {{ currency() }} / KG</p>
+                        <p class="text-[8px] text-emerald-500 mt-3 text-center uppercase font-black italic">{{ __("Coût") }} : <span x-text="unitCost.toLocaleString()"></span> {{ currency() }} / {{ __($feedPurchase->unit ?: 'KG') }}</p>
                     </div>
                     <i class="fa-solid fa-scale-balanced absolute -right-4 -bottom-4 text-white/5 text-9xl"></i>
                 </div>
 
                 {{-- Métadonnées de sécurité --}}
-                <input type="hidden" name="metadata[conso_type]" value="{{ $feedPurchase->metadata['conso_type'] ?? 'Aliment' }}">
                 <input type="hidden" name="metadata[poultry_type]" value="{{ $batch->type }}">
 
                 {{-- BOUTONS D'ACTION --}}

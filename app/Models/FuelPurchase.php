@@ -14,7 +14,7 @@ class FuelPurchase extends Model
         'farm_id', 'energy_source_id', 'building_id', 'purchase_date', 'user_id',
         'quantity_liters', 'unit_price', 'total_cost',
         'supplier', 'receipt_reference',
-        'fuel_level_after', 'notes', 'expense_id',
+        'fuel_level_after', 'credited_liters', 'notes', 'expense_id',
     ];
 
     protected $casts = [
@@ -84,5 +84,11 @@ class FuelPurchase extends Model
         $this->saveQuietly();
 
         return $expense;
+    }
+
+    /** Litres que cet achat a vraiment ajoutés à la cuve (volume entier avant la colonne). */
+    public function litresCredites(): float
+    {
+        return (float) ($this->credited_liters ?? $this->quantity_liters);
     }
 }

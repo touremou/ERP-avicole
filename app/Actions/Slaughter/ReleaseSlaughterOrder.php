@@ -15,6 +15,10 @@ class ReleaseSlaughterOrder
 {
     public function execute(SlaughterOrder $order, string $reason, int $userId): SlaughterOrder
     {
+        if (! $order->isBlocked()) {
+            throw new \DomainException("L'ordre {$order->order_number} n'est pas bloqué.");
+        }
+
         $order->forceFill([
             'status'         => $order->result()->exists() ? 'termine' : 'planifie',
             'release_reason' => $reason,

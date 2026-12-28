@@ -92,6 +92,9 @@
                                         </form>
                                         <button type="button" onclick="document.getElementById('reject-{{ $l->id }}').classList.toggle('hidden')"
                                                 class="text-[8px] font-black text-red-500 bg-red-50 px-3 py-1.5 rounded-lg hover:bg-red-100 border-none cursor-pointer uppercase">{{ __("Refuser") }}</button>
+                                    @elseif($l->peutEtreAnnule())
+                                        <button type="button" onclick="document.getElementById('reject-{{ $l->id }}').classList.toggle('hidden')"
+                                                class="text-[8px] font-black text-red-500 bg-red-50 px-3 py-1.5 rounded-lg hover:bg-red-100 border-none cursor-pointer uppercase">{{ __("Annuler") }}</button>
                                     @endif
                                     @endcan
                                     {{-- Congé actif : déléguer les tâches + signaler le retour --}}
@@ -101,17 +104,19 @@
                                                 class="text-[8px] font-black text-blue-600 bg-blue-50 px-3 py-1.5 rounded-lg hover:bg-blue-100 border-none cursor-pointer uppercase">{{ __("Déléguer tâches") }}</button>
                                         @endif
                                         @can('rh.M')
+                                        @unless($l->peutEtreAnnule())
                                         <form method="POST" action="{{ route('payroll.leaves.end', $l) }}">@csrf
                                             <button class="text-[8px] font-black text-emerald-500 bg-emerald-50 px-3 py-1.5 rounded-lg hover:bg-emerald-100 border-none cursor-pointer uppercase">{{ __("Retour") }}</button>
                                         </form>
+                                        @endunless
                                         @endcan
                                     @endif
                                     </div>
                                     {{-- Formulaire refus (motif obligatoire) --}}
                                     @can('rh.S')
-                                    @if($l->status === 'demande')
+                                    @if($l->status === 'demande' || $l->peutEtreAnnule())
                                     <form id="reject-{{ $l->id }}" method="POST" action="{{ route('payroll.leaves.reject', $l) }}" class="hidden mt-2 flex gap-1">@csrf
-                                        <input type="text" name="rejection_reason" required maxlength="500" placeholder="{{ __('Motif du refus') }}"
+                                        <input type="text" name="rejection_reason" required maxlength="500" placeholder="{{ $l->status === 'demande' ? __('Motif du refus') : __('Motif') }}"
                                                class="flex-1 text-[9px] p-2 bg-slate-50 border-none rounded-lg italic">
                                         <button class="text-[8px] font-black text-white bg-red-500 px-3 rounded-lg border-none cursor-pointer uppercase">{{ __("OK") }}</button>
                                     </form>

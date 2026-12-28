@@ -32,6 +32,19 @@ use Illuminate\Support\Facades\DB;
  */
 class RecordCropTransformation
 {
+    /** Rendement physiquement impossible (> ×1,5 à unité égale) — création ET correction. */
+    public static function rendementAberrant(float $input, float $output, ?string $uniteEntree, ?string $uniteSortie): ?string
+    {
+        if ($input <= 0 || $output <= $input * 1.5
+            || strtolower((string) ($uniteSortie ?: 'kg')) !== strtolower((string) ($uniteEntree ?: 'kg'))) {
+            return null;
+        }
+
+        return 'Rendement aberrant : ' . number_format($output, 1)
+            . ' produits pour ' . number_format($input, 1) . ' engagés ('
+            . round($output / $input * 100) . ' %). Vérifiez les deux pesées.';
+    }
+
     public function execute(array $data): CropTransformation
     {
         return DB::transaction(function () use ($data) {
@@ -43,13 +56,8 @@ class RecordCropTransformation
             // transformation végétale perd de la matière (séchage, mouture,
             // pressage) — au-delà de ×1,5 c'est une erreur de pesée ou
             // d'unité (sortie saisie en unité ≠ entrée sans conversion).
-            if ($input > 0 && $output > $input * 1.5
-                && strtolower((string) ($data['output_unit'] ?? 'kg')) === strtolower((string) ($data['input_unit'] ?? 'kg'))) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
-                    'output_quantity' => 'Rendement aberrant : ' . number_format($output, 1)
-                        . ' produits pour ' . number_format($input, 1) . ' engagés ('
-                        . round($output / $input * 100) . ' %). Vérifiez les deux pesées.',
-                ]);
+            if ($motif = self::rendementAberrant($input, $output, $data['input_unit'] ?? 'kg', $data['output_unit'] ?? 'kg')) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['output_quantity' => $motif]);
             }
 
             $consumeFromStock = (bool) ($data['consumed_from_stock'] ?? false);

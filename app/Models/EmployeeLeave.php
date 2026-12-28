@@ -138,4 +138,10 @@ class EmployeeLeave extends Model
             default        => 'Autre',
         };
     }
+
+    /** Accordé mais pas encore commencé : il s'annule, il ne se « termine » pas. */
+    public function peutEtreAnnule(): bool
+    {
+        return $this->status === 'approuve' && $this->start_date->copy()->startOfDay()->gt(today());
+    }
 }

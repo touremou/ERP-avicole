@@ -576,17 +576,36 @@ class PayrollController extends Controller
     {
         if (Gate::denies('rh.S')) return back()->with('error', "Refus réservé aux responsables RH (droit S).");
 
-        if ($leave->status !== 'demande') {
-            return back()->with('error', 'Cette demande a déjà été traitée.');
-        }
-
         $validated = $request->validate(['rejection_reason' => 'required|string|max:500']);
 
-        $leave->update([
-            'status'           => 'refuse',
-            'approved_by'      => Auth::id(),
-            'rejection_reason' => $validated['rejection_reason'],
-        ]);
+        /*
+         * Une demande se refuse ; un congé ACCORDÉ qui n'a pas commencé s'annule
+         * par la même porte, et ses jours reviennent au solde. « Retour » disait
+         * déjà qu'un tel congé s'annule, sans qu'aucun écran ne le permette : il
+         * restait prélevé, et bloquait les mêmes dates.
+         */
+        $fait = DB::transaction(function () use ($leave, $validated) {
+            $conge   = EmployeeLeave::lockForUpdate()->findOrFail($leave->id);
+            $accorde = $conge->peutEtreAnnule();
+            if ($conge->status !== 'demande' && ! $accorde) {
+                return false;
+            }
+
+            $conge->update([
+                'status'           => 'refuse',
+                'approved_by'      => Auth::id(),
+                'rejection_reason' => $validated['rejection_reason'],
+            ]);
+            if ($accorde && $conge->type === 'conge_annuel') {
+                $conge->employee?->increment('annual_leave_balance', (int) $conge->days_count);
+            }
+
+            return true;
+        });
+
+        if (! $fait) {
+            return back()->with('error', 'Cette demande a déjà été traitée.');
+        }
 
         rescue(fn() => app(NotificationHub::class)->notifyLeaveRejected($leave->fresh()));
 
@@ -721,7 +740,12 @@ class PayrollController extends Controller
              * aujourd'hui. Borné au premier jour du congé : rentrer le jour même
              * de son départ enregistre cette journée-là, et jamais moins.
              */
-            $finReelle = today()->subDay()->max($leave->start_date->copy()->startOfDay());
+            // Jamais au-delà de la fin PRÉVUE : cliquer « Retour » trois semaines
+            // après la fin d'un congé l'allongeait jusqu'à hier — solde et
+            // retenue de salaire compris.
+            $finReelle = today()->subDay()
+                ->min($leave->end_date->copy()->startOfDay())
+                ->max($leave->start_date->copy()->startOfDay());
 
             $decompteApres = PayrollService::workingDaysBetween(
                 $leave->start_date->copy()->startOfDay(),

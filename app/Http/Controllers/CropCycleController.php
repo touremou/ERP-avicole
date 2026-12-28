@@ -212,6 +212,10 @@ class CropCycleController extends Controller
             return back()->with('error', 'Action non autorisée.');
         }
 
+        if ($refus = $this->refusSiCloture($cropCycle, 'validée')) {
+            return $refus;
+        }
+
         // L'étape doit appartenir au protocole rattaché à ce cycle.
         if (! $cropCycle->crop_protocol_id || $item->crop_protocol_id !== $cropCycle->crop_protocol_id) {
             return back()->with('error', 'Cette étape n\'appartient pas à l\'itinéraire du cycle.');
@@ -266,7 +270,7 @@ class CropCycleController extends Controller
                 CropInput::find($completion->crop_input_id)?->delete();
                 $completion->crop_input_id = null;
             }
-            $this->restoreConsumedStock($completion);
+            $completion->rendreLeStock();
             $completion->consumed_stock_id = null;
 
             // Le déstockage implique la comptabilisation (la consommation est une charge).
@@ -318,6 +322,10 @@ class CropCycleController extends Controller
             return back()->with('error', 'Action non autorisée.');
         }
 
+        if ($refus = $this->refusSiCloture($cropCycle, 'annulée')) {
+            return $refus;
+        }
+
         $completion = CropProtocolCompletion::where('crop_cycle_id', $cropCycle->id)
             ->where('crop_protocol_item_id', $item->id)
             ->first();
@@ -327,7 +335,7 @@ class CropCycleController extends Controller
                 if ($completion->crop_input_id) {
                     CropInput::find($completion->crop_input_id)?->delete();
                 }
-                $this->restoreConsumedStock($completion);
+                $completion->rendreLeStock();
                 $completion->delete();
             });
         }
@@ -335,21 +343,6 @@ class CropCycleController extends Controller
         return back()->with('success', "Validation de l'étape « {$item->action_name} » annulée.");
     }
 
-    /** Restitue au stock la quantité précédemment consommée par une étape (sortie → entrée). */
-    private function restoreConsumedStock(CropProtocolCompletion $completion): void
-    {
-        if (! $completion->consumed_stock_id || (float) $completion->quantity <= 0) {
-            return;
-        }
-
-        $stock = Stock::find($completion->consumed_stock_id);
-        if ($stock) {
-            StockIntegrationService::syncMovement(
-                $stock->item_name, $stock->category, (float) $completion->quantity, 'in',
-                'Annulation consommation itinéraire', $stock->unit
-            );
-        }
-    }
 
     public function update(Request $request, CropCycle $cropCycle)
     {
@@ -459,6 +452,17 @@ class CropCycleController extends Controller
 
         if (! in_array($cropCycle->status, CropCycle::STATUS_ARCHIVED, true)) {
             return back()->with('error', "Ce cycle n'est pas clôturé (statut : {$cropCycle->status}).");
+        }
+
+        // La parcelle a pu être ressemée depuis : la surface se vérifie comme à
+        // la création et à la modification.
+        $prisParAutres = (float) CropCycle::where('plot_id', $cropCycle->plot_id)
+            ->whereIn('status', CropCycle::IN_PROGRESS_STATUSES)->where('id', '!=', $cropCycle->id)->sum('area_used_ha');
+        $libre = max(0.0, (float) ($cropCycle->plot?->area_ha ?? 0) - $prisParAutres);
+        if ((float) $cropCycle->area_used_ha > $libre + 0.0001) {
+            return back()->with('error', __('Parcelle déjà occupée : :libre ha libres pour :besoin ha. Clôturez ou réduisez l’autre cycle avant de rouvrir.', [
+                'libre' => round($libre, 2), 'besoin' => round((float) $cropCycle->area_used_ha, 2),
+            ]));
         }
 
         $anciennecloture = $cropCycle->closing_date;
@@ -635,6 +639,24 @@ class CropCycleController extends Controller
             'notes' => 'nullable|string|max:500',
         ]);
 
+        // Matière ENGAGÉE dans une transformation : la modifier retirait ses
+        // kilos du stock une seconde fois, au détriment des autres récoltes.
+        // Le prix, la qualité et les notes restent corrigeables.
+        if ($harvest->isEngaged() && ((float) $validated['quantity'] !== (float) $harvest->quantity
+            || (isset($validated['net_weight_kg']) && (float) $validated['net_weight_kg'] !== (float) $harvest->net_weight_kg)
+            || (($validated['destination'] ?? $harvest->destination) !== $harvest->destination))) {
+            return back()->withInput()->with('error', __('Cette récolte a déjà été transformée : supprimez d’abord la transformation pour corriger sa quantité ou sa destination.'));
+        }
+
+        // Délai avant récolte (résidus) : la règle de RecordHarvest vaut aussi
+        // pour une date déplacée après coup.
+        if (\Carbon\Carbon::parse($validated['harvest_date'])->toDateString() !== $harvest->harvest_date?->toDateString()
+            && $blocage = $cropCycle->activePreharvestInterval(\Carbon\Carbon::parse($validated['harvest_date']))) {
+            return back()->withInput()->withErrors(['harvest_date' => __('Délai avant récolte en cours à cette date, jusqu’au :date (« :produit »).', [
+                'date' => $blocage->harvest_allowed_from->format('d/m/Y'), 'produit' => $blocage->name,
+            ])]);
+        }
+
         // Poids net non saisi mais récolte en kg → on le recale sur la quantité.
         if (($validated['net_weight_kg'] ?? null) === null
             && strtolower($validated['unit'] ?? 'kg') === 'kg') {
@@ -657,6 +679,14 @@ class CropCycleController extends Controller
                 ));
             }
             $validated['unit_price'] = null;
+
+            // Conservée = en stock, TOUJOURS (RecordHarvest). Passée de
+            // « vente » à « stockée », elle quittait le revenu sans entrer nulle
+            // part : la matière disparaissait. L'observateur fait l'entrée.
+            if (! $harvest->synced_to_stock) {
+                $validated['synced_to_stock'] = true;
+                $validated['stock_item_name'] = $harvest->stock_item_name ?: $cropCycle->crop_name;
+            }
         }
 
         $harvest->update($validated);
@@ -771,6 +801,12 @@ class CropCycleController extends Controller
             return back()->with('error', 'Action non autorisée.');
         }
 
+        // Un cycle abandonné porte sa perte dans le résultat de sa période :
+        // le supprimer l'effaçait d'un mois arrêté.
+        if ($refus = $this->refusSiCloture($cropCycle, 'supprimée')) {
+            return $refus;
+        }
+
         if ($cropCycle->harvests()->exists()) {
             return back()->with('error', 'Impossible de supprimer un cycle ayant des récoltes enregistrées.');
         }
@@ -796,6 +832,10 @@ class CropCycleController extends Controller
             return $refus;
         }
 
+        if ($harvest->isEngaged()) {
+            return back()->with('error', __('Cette récolte a déjà été transformée : supprimez d’abord la transformation.'));
+        }
+
         // HarvestObserver::deleted reverse le stock synchronisé et réouvre le
         // cycle (RECOLTE → EN_COURS) s'il s'agissait de la dernière récolte.
         $harvest->delete();
@@ -813,6 +853,12 @@ class CropCycleController extends Controller
 
         if ($refus = $this->refusSiCloture($cropCycle, 'supprimé')) {
             return $refus;
+        }
+
+        // Intrant né d'une étape de l'itinéraire : c'est l'étape qui a sorti le
+        // stock, et elle seule sait le rendre (uncompleteStep).
+        if (CropProtocolCompletion::where('crop_input_id', $input->id)->exists()) {
+            return back()->with('error', __('Cet intrant vient d’une étape de l’itinéraire : annulez l’étape, son stock sera rendu.'));
         }
 
         // CropInputObserver::deleted reverse l'entrée stock synchronisée.

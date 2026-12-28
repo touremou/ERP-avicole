@@ -125,7 +125,25 @@ class RawMaterialController extends Controller
             $validated['nutrition_source'] = RawMaterial::SOURCE_SAISIE;
         }
 
+        $avant = (float) $material->stock_qty;
         $material->update($validated);
+
+        // Quantité réécrite par la fiche : même trace et même alerte qu'un
+        // ajustement d'inventaire (cf. UpdateStockAction). Elle changeait sans
+        // laisser ni mouvement ni auteur.
+        $apres = (float) $material->stock_qty;
+        if (abs($apres - $avant) > 0.0005) {
+            $note = "Ajustement fiche ingrédient « {$material->name} » ({$avant} → {$apres} {$material->unit})";
+            if ($material->stock_id) {
+                StockMovement::create([
+                    'stock_id' => $material->stock_id, 'user_id' => \App\Models\User::systemActorId(),
+                    'type' => 'adjustment', 'quantity' => abs($apres - $avant), 'notes' => $note,
+                ]);
+                rescue(fn () => app(\App\Services\NotificationHub::class)
+                    ->alertStockAdjustment(\App\Models\Stock::findOrFail($material->stock_id), $avant, $apres, $note));
+            }
+            \Illuminate\Support\Facades\Log::notice($note . ' par ' . (auth()->user()?->name ?? '?'));
+        }
 
         return back()->with('success', "Ingrédient '{$material->name}' mis à jour.");
     }

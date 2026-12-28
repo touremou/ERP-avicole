@@ -307,6 +307,12 @@ class SlaughterController extends Controller
             return back()->with('error', __('L\'ordre :number est déjà bloqué.', ['number' => $order->order_number]));
         }
 
+        // Un ordre annulé n'est plus dans le circuit ; bloqué puis libéré, il
+        // redevenait « planifié ».
+        if ($order->status === 'annule') {
+            return back()->with('error', __('L’ordre :number est annulé : rien à bloquer.', ['number' => $order->order_number]));
+        }
+
         app(\App\Actions\Slaughter\BlockSlaughterOrder::class)
             ->execute($order, $validated['reason'], Auth::id());
 

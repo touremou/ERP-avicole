@@ -172,7 +172,7 @@ class RecomputeFeedCosts extends Command
 
         foreach ($purchases as $p) {
             $bagWeight = UnitConverter::bagWeight(
-                $p->metadata['bag_weight'] ?? $bagWeightOption
+                $p->metadata['bag_weight'] ?? $bagWeightOption ?? $p->metadata['poids_sac_applique'] ?? null
             );
 
             $events->push([

@@ -35,10 +35,27 @@ class UpdateHealthCheckRequest extends FormRequest
             'expiry_date'         => ['nullable', 'date', 'after_or_equal:intervention_date'],
             // Liste FERMÉE, la même au bureau et au terrain (SuiviParEspece::MODES).
             'mode_administration' => ['required', \Illuminate\Validation\Rule::in(\App\Support\SuiviParEspece::MODES)],
+            // Corrigeable : 30 jours tapés pour 3 bloquaient l'abattage et la
+            // vente sans autre recours que de supprimer le soin.
+            'withdrawal_days'     => ['nullable', 'integer', 'min:0', 'max:365'],
             'cost'                => ['nullable', 'numeric', 'min:0'],
             'veterinary_name'     => ['nullable', 'string', 'max:255'],
             'observations'        => ['nullable', 'string'],
         ];
+    }
+
+    /** Lot clôturé : son bilan compte ce soin, il ne bouge plus. */
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($validator) {
+            $soin = $this->route('health');
+            $lots = [$soin instanceof \App\Models\HealthCheck ? $soin->batch : null, \App\Models\Batch::find($this->input('batch_id'))];
+            foreach (array_filter($lots) as $lot) {
+                if ($motif = $lot->motifRefusImputation()) {
+                    $validator->errors()->add('batch_id', $motif);
+                }
+            }
+        });
     }
 
     public function messages(): array

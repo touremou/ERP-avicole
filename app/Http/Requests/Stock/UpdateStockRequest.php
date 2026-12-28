@@ -19,7 +19,7 @@ class UpdateStockRequest extends FormRequest
             'item_name'        => 'required|string|max:255',
             'unit'             => 'required|string',
             'alert_threshold'  => 'required|numeric|min:0',
-            'current_quantity' => 'required|numeric', 
+            'current_quantity' => 'required|numeric|min:0', // comme à la création
             'unit_price'       => 'nullable|numeric|min:0',
             'expiry_date'      => 'nullable|date',
             'lot_number'       => 'nullable|string|max:100',

@@ -141,4 +141,14 @@ class Expense extends Model
     {
         return $this->status === 'valide';
     }
+
+    /** La pièce qui a engendré cette dépense (achat fournisseur, plein de carburant) — ou null. */
+    public function pieceDOrigine(): ?string
+    {
+        if ($facture = SupplierInvoice::where('expense_id', $this->id)->where('status', '!=', 'annule')->first()) {
+            return __('l’achat fournisseur :ref', ['ref' => $facture->reference]);
+        }
+
+        return FuelPurchase::where('expense_id', $this->id)->exists() ? __('un achat de carburant') : null;
+    }
 }

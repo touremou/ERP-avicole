@@ -387,6 +387,7 @@ class UtilityController extends Controller
         }
 
         $validated['fuel_level_after'] = $newLevel;
+        $validated['credited_liters']  = max(0, $newLevel - (float) ($source->current_fuel_level ?? 0));
 
         // Achat = mouvement de cuve (opérationnel) + sortie de trésorerie : on
         // tient les deux de façon atomique, et l'achat poste sa dépense carburant.
@@ -541,7 +542,7 @@ class UtilityController extends Controller
         // Ce que cet achat avait crédité, et à qui : il faut le rendre avant de
         // créditer autrement (cf. `regulariserLaCuve`).
         $ancienneSource = (int) $purchase->energy_source_id;
-        $ancienVolume   = (float) $purchase->quantity_liters;
+        $ancienVolume   = $purchase->litresCredites();   // plafonnés à la capacité de la cuve
 
         DB::transaction(function () use ($purchase, $validated, $ancienneSource, $ancienVolume) {
             $purchase->update($validated);
@@ -607,14 +608,15 @@ class UtilityController extends Controller
          * le rend juste : le débit ci-dessus est écrit avant que `find()` ne
          * relise la cuve, donc le niveau lu porte déjà la restitution.
          */
-        $niveau = (float) $nouvelle->current_fuel_level + $nouveauVolume;
+        $avant  = (float) $nouvelle->current_fuel_level;
+        $niveau = $avant + $nouveauVolume;
 
         if ($nouvelle->fuel_tank_capacity && $niveau > (float) $nouvelle->fuel_tank_capacity) {
             $niveau = (float) $nouvelle->fuel_tank_capacity;
         }
 
         $nouvelle->update(['current_fuel_level' => $niveau]);
-        $purchase->update(['fuel_level_after' => $niveau]);
+        $purchase->update(['fuel_level_after' => $niveau, 'credited_liters' => max(0, $niveau - $avant)]);
     }
 
     public function destroyFuelPurchase(FuelPurchase $purchase)
@@ -637,7 +639,7 @@ class UtilityController extends Controller
          * un geste qui défait un achat doit défaire ce que l'achat avait fait.
          */
         $cuveId  = (int) $purchase->energy_source_id;
-        $litres  = (float) $purchase->quantity_liters;
+        $litres  = $purchase->litresCredites();
 
         DB::transaction(function () use ($purchase, $cuveId, $litres) {
             /*

@@ -137,6 +137,14 @@ class DispatchController extends Controller
             'items.*.condition'       => 'nullable|in:bon,moyen,fragile',
         ]);
 
+        // La vente rattachée doit être VALIDÉE (l'écran ne propose qu'elles) :
+        // expédier sur un brouillon déstockait, puis sa validation déstockait
+        // une seconde fois.
+        if (! empty($validated['sale_id'])
+            && ! in_array(\App\Models\Sale::find($validated['sale_id'])?->status, ['valide', 'livre'], true)) {
+            return back()->withInput()->withErrors(['sale_id' => __('Validez d’abord la vente : c’est elle qui sort la marchandise du stock.')]);
+        }
+
         try {
             $dispatch = $action->execute($validated);
             return redirect()->route('dispatches.show', $dispatch)

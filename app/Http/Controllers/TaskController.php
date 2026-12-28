@@ -264,6 +264,8 @@ class TaskController extends Controller
     {
         if (Gate::denies('planning.M')) return back()->with('error', 'Non autorisé.');
 
+        if ($task->status === 'fait') return back()->with('error', __('Cette tâche est déjà faite.'));
+
         $validated = $request->validate(['employee_id' => ['required', \App\Support\Ferme::employe()]]);
 
         // On relit l'employé par la MÊME règle que le sélecteur qui l'a proposé.
@@ -325,23 +327,8 @@ class TaskController extends Controller
             'description'     => 'nullable|string|max:500',
         ]);
 
-        // Garde-fou disponibilité : pas d'affectation à un employé en congé à la date prévue.
-        if (! empty($validated['employee_id'])) {
-            // Même règle que le sélecteur (cf. assign) : `find()` sautait les
-            // garde-fous pour un agent prêté au lieu de les appliquer.
-            $employee = \App\Models\Employee::assignableInCurrentFarm()->find($validated['employee_id']);
-
-            if (! $employee) {
-                return back()->with('error', "Cet employé n'est pas affectable sur cette ferme.")->withInput();
-            }
-
-            $date = \Illuminate\Support\Carbon::parse($validated['scheduled_date']);
-            if ($employee->isOnLeaveOn($date)) {
-                return back()->with('error', "{$employee->first_name} est en congé le {$date->format('d/m/Y')}. Choisissez un collègue disponible.")->withInput();
-            }
-            if ($mismatch = $this->departmentMismatch($employee, $validated['category'])) {
-                return back()->with('error', $mismatch)->withInput();
-            }
+        if ($motif = $this->refusDAffectation($validated)) {
+            return back()->with('error', $motif)->withInput();
         }
 
         TaskAssignment::create(array_merge($validated, [
@@ -354,6 +341,32 @@ class TaskController extends Controller
         ]));
 
         return back()->with('success', "Tâche \"{$validated['title']}\" créée.");
+    }
+
+    /**
+     * Pourquoi cet employé ne peut pas recevoir cette tâche — ou null.
+     * Affectable sur ce site, présent à la date, du bon service : à la création
+     * COMME à la modification, qui ne vérifiait rien.
+     */
+    private function refusDAffectation(array $saisie): ?string
+    {
+        if (empty($saisie['employee_id'])) {
+            return null;
+        }
+
+        // Même règle que le sélecteur (cf. assign) : `find()` sautait les
+        // garde-fous pour un agent prêté au lieu de les appliquer.
+        $employee = Employee::assignableInCurrentFarm()->find($saisie['employee_id']);
+        if (! $employee) {
+            return "Cet employé n'est pas affectable sur cette ferme.";
+        }
+
+        $date = \Illuminate\Support\Carbon::parse($saisie['scheduled_date']);
+        if ($employee->isOnLeaveOn($date)) {
+            return "{$employee->first_name} est en congé le {$date->format('d/m/Y')}. Choisissez un collègue disponible.";
+        }
+
+        return $this->departmentMismatch($employee, $saisie['category']);
     }
 
     public function edit(TaskAssignment $task)
@@ -386,6 +399,15 @@ class TaskController extends Controller
             'description'     => 'nullable|string|max:500',
             'status'          => 'nullable|in:a_faire,en_cours,annule',
         ]);
+
+        // Titulaire, date ou catégorie changés : l'affectation se revérifie. Une
+        // simple correction de titre passe, même si l'agent est parti en congé.
+        $change = (int) ($validated['employee_id'] ?? 0) !== (int) $task->employee_id
+            || \Illuminate\Support\Carbon::parse($validated['scheduled_date'])->toDateString() !== $task->scheduled_date->toDateString()
+            || $validated['category'] !== $task->category;
+        if ($change && $motif = $this->refusDAffectation($validated)) {
+            return back()->with('error', $motif)->withInput();
+        }
 
         $task->update($validated);
 

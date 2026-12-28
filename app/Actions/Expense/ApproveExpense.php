@@ -42,6 +42,11 @@ class ApproveExpense
                 throw new \RuntimeException("Seule une dépense en attente peut être validée.");
             }
 
+            // Le lot a pu être clôturé depuis la saisie : sa marge est arrêtée.
+            if ($motif = $verrouillee->batch?->motifRefusImputation()) {
+                throw new \RuntimeException($motif . ' Rattachez la dépense à un autre lot, ou à aucun.');
+            }
+
             $verrouillee->update([
                 'status'      => 'valide',
                 'approved_by' => Auth::id(),

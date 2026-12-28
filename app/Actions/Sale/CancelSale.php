@@ -22,7 +22,9 @@ class CancelSale
             throw new Exception("La vente {$sale->reference} est déjà annulée.");
         }
 
-        if ($sale->payments()->exists()) {
+        // Le SOLDE des paiements, pas leur existence : une vente remboursée en
+        // totalité (encaissement + remboursement) ne s'annulait plus jamais.
+        if (abs((float) $sale->payments()->sum('amount')) > 0.01) {
             throw new Exception(
                 "Impossible d'annuler : des paiements sont enregistrés sur {$sale->reference}. " .
                 "Effectuez d'abord un remboursement."
@@ -71,10 +73,7 @@ class CancelSale
                     // Restockage animal vif → ré-incrémenter l'effectif du lot
                     // (uniquement si la vente avait décrémenté l'effectif).
                     if ($item->decrementsBatchCount() && $item->batch_id) {
-                        $batch = Batch::find($item->batch_id);
-                        if ($batch) {
-                            $batch->increment('current_quantity', (int) $item->quantity);
-                        }
+                        Batch::lockForUpdate()->find($item->batch_id)?->reprendreDesSujets((int) $item->quantity);
                     }
                 }
             }
@@ -83,6 +82,11 @@ class CancelSale
                 'status' => 'annule',
                 'notes'  => trim(($sale->notes ?? '') . "\n[ANNULÉ] {$reason}"),
             ]);
+
+            // Poussins vendus depuis le couvoir : ils y reviennent (la vente
+            // annulée ne compte plus — ChickDispatch::scopeEffectifs).
+            \App\Models\ChickDispatch::where('sale_id', $sale->id)->with('incubation')->get()
+                ->each(fn ($depart) => $depart->incubation?->recompterLesPoussins());
 
             // Recalculer le solde client
             $sale->client->recalculateBalance();

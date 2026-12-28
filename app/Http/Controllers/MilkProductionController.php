@@ -133,6 +133,18 @@ class MilkProductionController extends Controller
         }
 
         $data = $this->validateData($request, $milkProduction);
+
+        // Les règles de la saisie valent pour sa correction ; un lot soldé se
+        // corrige avec le droit S (Batch::motifRefusCorrection), pas un clôturé.
+        $lot = $milkProduction->batch;
+        $refus = MilkProduction::refusDeTraite($lot, $data + ['production_date' => $milkProduction->production_date]);
+        if ($lot && ! $lot->isActive()) {
+            $refus = ($motif = $lot->motifRefusCorrection()) ? ['batch_id' => $motif] : array_diff_key($refus, ['batch_id' => 1]);
+        }
+        if ($refus) {
+            return back()->withErrors($refus)->withInput()->with('error', reset($refus));
+        }
+
         $oldLiters = (float) $milkProduction->total_liters;
         $batchCode = $milkProduction->batch->code;
 
@@ -147,6 +159,10 @@ class MilkProductionController extends Controller
     {
         if (Gate::denies('production.S')) {
             return back()->with('error', 'Suppression réservée à la maintenance.');
+        }
+
+        if ($motif = $milkProduction->batch?->motifRefusCorrection()) {
+            return back()->with('error', $motif);
         }
 
         $liters = (float) $milkProduction->total_liters;

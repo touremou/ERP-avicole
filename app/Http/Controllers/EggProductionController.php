@@ -320,6 +320,11 @@ class EggProductionController extends Controller
 
         $batch = $eggProduction->batch;
 
+        // Vie du lot : la règle des pointages (Batch::motifRefusCorrection).
+        if ($motif = $batch?->motifRefusCorrection()) {
+            return back()->withInput()->with('error', $motif);
+        }
+
         // Le total ne peut pas descendre sous les œufs écartés qu'il contient.
         $pertes = EggProduction::ecartes($validated);
         if ($pertes > $validated['total_eggs_collected']) {
@@ -330,12 +335,17 @@ class EggProductionController extends Controller
         }
 
         // Même garde-fou biologique qu'à la saisie : 1 œuf/sujet/jour au plus.
-        $pondeuses = $batch->effectifPondeur();   // les poules, pas les coqs
+        // Les poules (pas les coqs) DE CE JOUR-LÀ : corriger une ponte ancienne
+        // sur l'effectif du moment, après des ventes, la jugeait impossible — et
+        // sur un lot vidé, réécrivait un taux de ponte de 0 %.
+        $pondeuses = (float) $eggProduction->laying_rate > 0 && (int) $eggProduction->total_eggs_collected > 0
+            ? (int) round((int) $eggProduction->total_eggs_collected / (float) $eggProduction->laying_rate * 100)
+            : $batch->effectifPondeur();
         if ($pondeuses > 0 && $validated['total_eggs_collected'] > $pondeuses) {
             $taux = number_format(($validated['total_eggs_collected'] / $pondeuses) * 100, 1);
             return back()->withInput()->with('error',
                 "Taux de ponte impossible : {$validated['total_eggs_collected']} œufs pour "
-                . "{$batch->current_quantity} sujets = {$taux} %. Le maximum biologique est 100 %."
+                . "{$pondeuses} pondeuses = {$taux} %. Le maximum biologique est 100 %."
             );
         }
 
@@ -352,8 +362,8 @@ class EggProductionController extends Controller
             return back()->withInput()->with('error', $e->validator->errors()->first());
         }
 
-        $layingRate = $batch->effectifPondeur() > 0
-            ? round(($validated['total_eggs_collected'] / $batch->effectifPondeur()) * 100, 2)
+        $layingRate = $pondeuses > 0
+            ? round(($validated['total_eggs_collected'] / $pondeuses) * 100, 2)
             : 0;
 
         $eggProduction->update(array_merge($validated, ['laying_rate' => $layingRate]));
@@ -414,6 +424,10 @@ class EggProductionController extends Controller
     public function destroy(EggProduction $eggProduction): RedirectResponse
     {
         if (Gate::denies('production.S')) return back()->with('error', 'Suppression réservée à la maintenance.');
+
+        if ($motif = $eggProduction->batch?->motifRefusCorrection()) {
+            return back()->with('error', $motif);
+        }
 
         // SÉCURITÉ ERP : Si déjà trié, on vérifie que le stock global est suffisant pour absorber l'annulation
         if ($eggProduction->is_graded) {

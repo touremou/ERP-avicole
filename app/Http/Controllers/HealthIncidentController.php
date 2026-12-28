@@ -136,11 +136,20 @@ class HealthIncidentController extends Controller
             'treatment_cost'    => 'nullable|numeric|min:0',
         ]);
 
+        // Résolu = archivé. Le re-diagnostiquer le rouvrait en silence.
+        if ($incident->status === HealthIncident::STATUS_RESOLVED) {
+            return back()->with('error', __('Cet incident est résolu : déclarez-en un nouveau si le cas reprend.'));
+        }
+        if ($motif = $incident->batch?->motifRefusImputation()) {
+            return back()->with('error', $motif);
+        }
+
         // 2. Diagnostic + traçabilité (qui / quand).
         $incident->update([
             'suspected_disease' => $validated['suspected_disease'],
             'vet_prescription'  => $validated['vet_prescription'] ?? null,
-            'treatment_cost'    => round((float) ($validated['treatment_cost'] ?? 0), 2),
+            // Coût non transmis = inchangé (il retombait à zéro).
+            'treatment_cost'    => round((float) ($validated['treatment_cost'] ?? $incident->treatment_cost ?? 0), 2),
             'status'            => HealthIncident::STATUS_DIAGNOSED,
             'diagnosed_by'      => Auth::id(),
             'diagnosed_at'      => now(),

@@ -345,31 +345,10 @@ class ChickDispatchController extends Controller
             ChickDispatch::create($dispatchData);
 
             // Mettre à jour les compteurs
-            $this->refreshCounters($incubation);
+            $incubation->recompterLesPoussins();
 
             return back()->with('success', $message);
         });
-    }
-
-    /**
-     * Recalcule les compteurs de dispatch sur l'incubation.
-     */
-    private function refreshCounters(Incubation $incubation): void
-    {
-        $totalDispatched = (int) ChickDispatch::where('incubation_id', $incubation->id)->sum('quantity');
-        $hatched = (int) ($incubation->hatched_chicks ?? 0);
-
-        $updateData = [];
-        if (Schema::hasColumn('incubations', 'chicks_dispatched')) {
-            $updateData['chicks_dispatched'] = $totalDispatched;
-        }
-        if (Schema::hasColumn('incubations', 'chicks_remaining')) {
-            $updateData['chicks_remaining'] = max(0, $hatched - $totalDispatched);
-        }
-
-        if (! empty($updateData)) {
-            $incubation->update($updateData);
-        }
     }
 
     /**
@@ -377,8 +356,6 @@ class ChickDispatchController extends Controller
      */
     private function getRemaining(Incubation $incubation): int
     {
-        $hatched = (int) ($incubation->hatched_chicks ?? 0);
-        $dispatched = (int) ChickDispatch::where('incubation_id', $incubation->id)->sum('quantity');
-        return max(0, $hatched - $dispatched);
+        return $incubation->poussinsRestants();
     }
 }

@@ -159,6 +159,11 @@ class Batch extends Model
             && ! $this->feedPurchases()->exists()
             && ! $this->expenses()->exists()
             && ! $this->slaughterOrders()->exists()
+            && ! $this->healthIncidents()->exists()
+            && ! $this->rawFeedings()->exists()
+            && ! $this->grazingSessions()->exists()
+            && ! \App\Models\DispatchItem::where('batch_id', $this->id)->exists()
+            && ! \App\Models\ChickDispatch::where('batch_id', $this->id)->exists()
             && ! \App\Models\SaleItem::where('batch_id', $this->id)->exists()
             && ! \App\Models\MilkProduction::where('batch_id', $this->id)->exists();
     }
@@ -831,6 +836,21 @@ class Batch extends Model
         return $this->accepteImputation()
             ? null
             : "Le lot {$this->code} est clôturé définitivement : plus aucune imputation.";
+    }
+
+    /**
+     * Des sujets vendus REVIENNENT au lot (vente annulée, retour client).
+     *
+     * Refusé après la clôture : sa marge est arrêtée avec la vente dedans, et un
+     * lot « Terminé » retrouvait des sujets vivants. On le rouvre d'abord.
+     */
+    public function reprendreDesSujets(int $sujets): void
+    {
+        if (! $this->accepteImputation()) {
+            throw new \Exception(__('Le lot :code est clôturé : rouvrez-le avant d’y faire revenir des sujets, sa marge devra être recalculée.', ['code' => $this->code]));
+        }
+
+        $this->increment('current_quantity', $sujets);
     }
 
     /** La clôture définitive s'applique à un lot encore ouvert : actif ou soldé. */
