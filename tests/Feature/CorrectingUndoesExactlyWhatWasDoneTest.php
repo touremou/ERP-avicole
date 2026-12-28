@@ -446,3 +446,14 @@ test('corriger un lait suit les règles de sa saisie ; un incident résolu et un
     $this->delete(route('milk-productions.destroy', $lait))->assertSessionHas('error');
     expect(App\Models\MilkProduction::count())->toBe(1);
 });
+
+test('un congé accordé et pas commencé s’annule et rend ses jours, une seule fois', function () {
+    $agent = Employee::factory()->create(['farm_id' => $this->farm->id, 'status' => 'Actif', 'annual_leave_balance' => 20]);
+    $conge = EmployeeLeave::create(['farm_id' => $this->farm->id, 'employee_id' => $agent->id, 'type' => 'conge_annuel', 'start_date' => today()->addDays(5), 'end_date' => today()->addDays(9), 'days_count' => 4, 'status' => 'approuve', 'reason' => 'x']);
+    $this->get(route('payroll.leaves'))->assertOk()->assertSee(route('payroll.leaves.reject', $conge), false)->assertDontSee(route('payroll.leaves.end', $conge), false);
+
+    $annuler = fn () => $this->post(route('payroll.leaves.reject', $conge), ['rejection_reason' => 'Vêlages avancés']);
+    $annuler()->assertSessionHas('success');
+    $annuler()->assertSessionHas('error');
+    expect($conge->fresh()->status)->toBe('refuse')->and((float) $agent->fresh()->annual_leave_balance)->toBe(24.0);
+});
