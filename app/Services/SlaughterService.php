@@ -805,13 +805,18 @@ class SlaughterService
     {
         [$nom, $rayon] = self::articleDeDecoupe($morceau->product_name, $morceau->calibre, $morceau->packaging, $morceau->destination);
 
-        $stock = FinishedProduct::where('product_name', $nom)->where('product_type', $morceau->product_type)
+        $this->retirerStrictement($nom, $morceau->product_type, $rayon, (float) $morceau->quantity_kg, (int) $morceau->quantity_pieces, (float) $morceau->unit_cost);
+    }
+
+    /** Défait une entrée en stock : quantité, pièces et valeur — ou refuse si une partie est déjà partie. */
+    private function retirerStrictement(string $nom, string $type, string $rayon, float $kg, int $pieces, float $cout): void
+    {
+        $stock = FinishedProduct::where('product_name', $nom)->where('product_type', $type)
             ->where('storage_location', $rayon)->lockForUpdate()->first();
-        $kg      = (float) $morceau->quantity_kg;
         $enStock = (float) ($stock?->current_quantity_kg ?? 0);
 
         if ($kg > $enStock + 0.001) {
-            throw new \DomainException(__('« :a » est déjà parti en partie : :r kg en stock pour :q kg découpés.', [
+            throw new \DomainException(__('« :a » est déjà parti en partie : :r kg en stock pour :q kg à retirer.', [
                 'a' => $nom, 'r' => round($enStock, 1), 'q' => round($kg, 1),
             ]));
         }
@@ -819,14 +824,64 @@ class SlaughterService
             return;
         }
 
-        $reste = $enStock - $kg;
+        $reste = max(0, $enStock - $kg);
         $stock->update([
             'current_quantity_kg'     => $reste,
-            'current_quantity_pieces' => max(0, (int) $stock->current_quantity_pieces - (int) $morceau->quantity_pieces),
+            'current_quantity_pieces' => max(0, (int) $stock->current_quantity_pieces - $pieces),
             'unit_cost'               => $reste > 0.001
-                ? round(max(0, ($enStock * (float) $stock->unit_cost - $kg * (float) $morceau->unit_cost) / $reste), 2)
+                ? round(max(0, ($enStock * (float) $stock->unit_cost - $kg * $cout) / $reste), 2)
                 : $stock->unit_cost,
         ]);
+    }
+
+    /**
+     * ANNULE UN ABATTAGE EXÉCUTÉ : les carcasses sortent du stock, les sujets
+     * reviennent à leur lot, la facture à façon encore en brouillon tombe.
+     * L'ordre redevient « planifié » : il se ressaisit, ou s'annule.
+     *
+     * Les sous-produits ESTIMÉS (calculés sur ces pesées) tombent aussi ; les
+     * pesées réelles et les relevés CCP restent : ils ont bien eu lieu.
+     */
+    public function annulerAbattage(SlaughterOrder $order, string $motif): SlaughterOrder
+    {
+        return DB::transaction(function () use ($order, $motif) {
+            $ordre = SlaughterOrder::lockForUpdate()->findOrFail($order->id);
+
+            if ($refus = $ordre->refusDAnnulerLAbattage()) {
+                throw new \DomainException($refus);
+            }
+
+            $resultat = $ordre->result ? SlaughterResult::verrouillerPourAnnuler($ordre->result->id)
+                : throw new \DomainException(__('Le résultat de cet abattage est introuvable : retour impossible.'));
+
+            if ($ordre->isFacon()) {
+                $facture = $ordre->serviceSale;
+                if ($facture && ! $facture->trashed() && $facture->status === 'brouillon') {
+                    app(\App\Actions\Sale\CancelSale::class)->execute($facture, $motif);
+                }
+            } else {
+                $kg = (float) $resultat->total_carcass_weight_kg;
+                $this->retirerStrictement(
+                    $this->carcassProductName($ordre), 'entier_frais', 'frais', $kg,
+                    (int) $ordre->actual_quantity - (int) $resultat->condemned_count,
+                    $kg > 0 ? $ordre->coutMatiere() / $kg : 0,
+                );
+            }
+
+            if ($ordre->batch_id) {
+                Batch::lockForUpdate()->findOrFail($ordre->batch_id)->reprendreDesSujets((int) $ordre->actual_quantity);
+            }
+
+            $ordre->byproducts()->where('method', 'estime')->get()->each->marquerAnnule($motif);
+            $resultat->marquerAnnule($motif);
+
+            $ordre->forceFill([
+                'status' => 'planifie', 'actual_date' => null, 'actual_quantity' => null, 'total_live_weight_kg' => null,
+                'executed_by' => null, 'material_cost' => null, 'service_fee' => null, 'service_sale_id' => null,
+            ])->save();
+
+            return $ordre;
+        });
     }
 
     private function annulerLesTransformations(CuttingSession $decoupe): void

@@ -148,8 +148,24 @@
                         'bg-red-500 text-white animate-pulse' => $dispatch->reception->status === 'litige',
                     ])>{{ $dispatch->reception->status === 'litige' ? __("⚠ LITIGE") : __("✓ VALIDÉ") }}</span>
                 </div>
+                @can('logistique.S')
+                @if($refus = $dispatch->reception->refusDAnnulation())
+                    <p class="text-[9px] text-slate-500 mt-4 m-0">{{ __("Annulation impossible") }} — {{ $refus }}</p>
+                @else
+                    <x-annuler :action="route('dispatches.reception.annuler', $dispatch->reception)" droit="logistique.S" class="mt-4" :label="__('Annuler cette réception')"
+                        :consequence="__('L’expédition redevient à réceptionner ; le rapport d’écart est annulé avec elle.')" />
+                @endif
+                @endcan
             </div>
             @endif
+
+            @foreach($receptionsAnnulees as $annulee)
+            <div class="p-5 rounded-2xl border border-slate-100 bg-white mb-6">
+                <p class="text-xs font-black text-slate-400 line-through m-0">{{ __("Réception") }} {{ $annulee->reception_number }} — {{ $annulee->receiver->name ?? '—' }}, {{ $annulee->reception_date->format('d/m/Y') }}</p>
+                <p class="text-[10px] text-slate-500 m-0">{{ __("Qté reçue") }} : {{ (float) $annulee->items->sum('quantity_received') }} · {{ __("Endommagé") }} : {{ (float) $annulee->items->sum('quantity_damaged') }} · {{ __("Manquant") }} : {{ (float) $annulee->items->sum('quantity_missing') }}</p>
+                <x-annule :document="$annulee" class="mt-1" />
+            </div>
+            @endforeach
 
             {{-- RAPPORT D'ÉCART --}}
             @if($dispatch->discrepancyReport)

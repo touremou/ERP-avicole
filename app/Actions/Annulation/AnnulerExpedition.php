@@ -21,7 +21,7 @@ class AnnulerExpedition
             $bon = Dispatch::verrouillerPourAnnuler($dispatch->id);
 
             if ($bon->reception()->exists() || $bon->is_received) {
-                throw new \DomainException(__('Expédition déjà réceptionnée : la marchandise est arrivée, réglez l’écart par le rapport de réception.'));
+                throw new \DomainException(__('Expédition déjà réceptionnée : annulez d’abord la réception si elle est fausse.'));
             }
 
             // Bons d'avant la colonne : rattachés à une vente, ils n'ont rien sorti.

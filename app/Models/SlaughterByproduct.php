@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Traits\Annulable;
 use App\Traits\BelongsToFarm;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class SlaughterByproduct extends Model
 {
-    use BelongsToFarm;
+    use BelongsToFarm, Annulable;
 
     public const TYPES = [
         'sang'      => 'Sang',

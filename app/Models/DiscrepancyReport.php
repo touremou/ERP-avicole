@@ -4,11 +4,12 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use App\Traits\Annulable;
 use App\Traits\BelongsToFarm;
 
 class DiscrepancyReport extends Model
 {
-    use BelongsToFarm;
+    use BelongsToFarm, Annulable;
     protected $fillable = [
         'farm_id', 'dispatch_id', 'reception_id', 'reported_by',
         'total_dispatched', 'total_received',

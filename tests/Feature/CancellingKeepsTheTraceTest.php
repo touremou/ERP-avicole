@@ -130,7 +130,7 @@ test('chaque porte d’annulation exige le droit S', function () {
     $portes = collect(\Illuminate\Support\Facades\Route::getRoutes())
         ->filter(fn ($r) => str_starts_with($r->getActionName(), \App\Http\Controllers\AnnulationController::class));
 
-    expect($portes)->toHaveCount(8);
+    expect($portes)->toHaveCount(10);
     foreach ($portes as $porte) {
         expect($porte->gatherMiddleware())->toContain('can:S');
     }
@@ -290,6 +290,162 @@ test('découper un PAC baisse le stock de PAC, pas celui du brut', function () {
 
     $stock = fn ($p) => (float) FinishedProduct::where('product_name', \App\Services\ButcheryNomenclature::presentationProductName($p, $brut->batch->species))->value('current_quantity_kg');
     expect($stock('brut'))->toBe(90.0)->and($stock('pac'))->toBe(30.0);
+});
+
+/* ───────────── Abattage exécuté ───────────── */
+
+test('abattage annulé : carcasses sorties, sujets revenus, ordre à refaire, estimations retirées', function () {
+    $ordre = ordreAbattu($this->lot->id, $this->adminUser->id);   // 60 sujets, 90 kg
+    $deux  = ordreAbattu($this->lot->id, $this->adminUser->id);   // un autre abattage, même article
+    $resultat = $ordre->result;
+    $resultat->forceFill(['uuid' => (string) Str::uuid()])->save();
+    \App\Models\SlaughterByproduct::create(['slaughter_order_id' => $ordre->id, 'type' => 'sang', 'quantity_kg' => 3, 'method' => 'pese',
+        'destination' => 'equarrissage', 'operator_id' => $this->adminUser->id, 'collected_at' => now()]);
+    $carcasse = FinishedProduct::where('product_type', 'entier_frais')->first();
+    $cout = (float) $carcasse->unit_cost;
+    $cessions = (float) $this->lot->fresh()->cessions_abattoir;
+    expect((int) $this->lot->fresh()->current_quantity)->toBe(380)->and((float) $carcasse->current_quantity_kg)->toBe(180.0);
+    $this->get(route('slaughter.orders.traceability', $ordre))->assertOk()->assertSee(route('slaughter.execute.annuler', $ordre));
+
+    $this->post(route('slaughter.execute.annuler', $ordre), MOTIF_ANNULATION)->assertSessionHas('success');
+    $this->post(route('slaughter.execute.annuler', $ordre), MOTIF_ANNULATION)->assertSessionHas('error');
+
+    expect((int) $this->lot->fresh()->current_quantity)->toBe(440)
+        ->and((float) $carcasse->fresh()->current_quantity_kg)->toBe(90.0)
+        ->and((int) $carcasse->fresh()->current_quantity_pieces)->toBe(60)
+        ->and(abs((float) $carcasse->fresh()->unit_cost - $cout))->toBeLessThan(0.05)
+        ->and((float) $this->lot->fresh()->cessions_abattoir)->toBe($cessions - (float) $ordre->material_cost)
+        ->and($ordre->fresh())->status->toBe('planifie')->actual_quantity->toBeNull()->material_cost->toBeNull()->result->toBeNull()
+        ->and($ordre->byproducts()->pluck('method')->all())->toBe(['pese'])
+        ->and(app(SlaughterService::class)->getKPI()['total_slaughtered'])->toBe(60);
+
+    $this->get(route('slaughter.orders.traceability', $ordre))->assertOk()->assertSee('Saisi deux fois');
+
+    $this->get(route('slaughter.orders.traceability', $ordre))->assertDontSee('Économie du lot');
+    $this->get(route('slaughter.orders.traceability', $deux))->assertSee('Économie du lot');
+
+    // Le téléphone qui renvoie l'ancienne exécution ne la refait pas.
+    $rejeu = app(\App\Services\Sync\SyncService::class)->handle('slaughter.execute', ['uuid' => $resultat->uuid, 'slaughter_order_id' => $ordre->id,
+        'execution_date' => today()->toDateString(), 'actual_quantity' => 60, 'total_live_weight_kg' => 120, 'total_carcass_weight_kg' => 90]);
+    expect(json_encode($rejeu))->toContain('already_synced')->and($ordre->fresh()->status)->toBe('planifie');
+
+    // Puis l'ordre se ressaisit avec les bons chiffres.
+    app(SlaughterService::class)->executeSlaughter($ordre->fresh(), ['actual_quantity' => 50, 'total_live_weight_kg' => 100, 'total_carcass_weight_kg' => 75, 'execution_date' => today()->toDateString()]);
+    expect((int) $this->lot->fresh()->current_quantity)->toBe(390)->and((float) $carcasse->fresh()->current_quantity_kg)->toBe(165.0);
+});
+
+test('abattre tout le lot puis annuler : le lot soldé redevient actif', function () {
+    $this->lot->update(['current_quantity' => 60]);
+    $ordre = ordreAbattu($this->lot->id, $this->adminUser->id);
+    expect($this->lot->fresh()->status)->not->toBe('Actif');
+
+    $this->post(route('slaughter.execute.annuler', $ordre), MOTIF_ANNULATION)->assertSessionHas('success');
+    expect($this->lot->fresh())->status->toBe('Actif')->current_quantity->toBe(60);
+});
+
+test('abattage : refus si découpé, carcasse partie, cycle clôturé, ordre bloqué ou lot clôturé', function () {
+    $ordre = ordreAbattu($this->lot->id, $this->adminUser->id);
+    $refuse = function () use ($ordre) {
+        $this->post(route('slaughter.execute.annuler', $ordre), MOTIF_ANNULATION)->assertSessionHas('error');
+        expect($ordre->fresh()->result)->not->toBeNull()->and((int) $this->lot->fresh()->current_quantity)->toBe(440);
+    };
+
+    $decoupe = decoupeAnnulable($ordre);
+    $refuse();
+    $this->post(route('slaughter.cutting.annuler', $decoupe), MOTIF_ANNULATION)->assertSessionHas('success');
+
+    FinishedProduct::where('product_type', 'entier_frais')->update(['current_quantity_kg' => 89]);
+    $refuse();
+    FinishedProduct::where('product_type', 'entier_frais')->update(['current_quantity_kg' => 90]);
+
+    $ordre->fresh()->forceFill(['closed_at' => now()])->save();
+    $refuse();
+    $ordre->fresh()->forceFill(['closed_at' => null, 'status' => 'bloque'])->save();
+    $refuse();
+    $ordre->fresh()->forceFill(['status' => 'termine'])->save();
+    $this->lot->fresh()->forceFill(['status' => 'Terminé'])->saveQuietly();
+    $refuse();
+    expect((float) FinishedProduct::where('product_type', 'entier_frais')->value('current_quantity_kg'))->toBe(90.0);
+});
+
+test('abattage à façon : la facture en brouillon tombe ; validée, elle bloque l’annulation', function () {
+    $faconExecute = function () {
+        $ordre = SlaughterOrder::create(['order_number' => SlaughterOrder::generateNumber(), 'client_id' => clientAnnulation($this->farm->id)->id, 'reception_id' => vifAnnulable($this->adminUser->id)->id,
+            'planned_date' => today(), 'planned_quantity' => 20, 'status' => 'planifie', 'requested_by' => $this->adminUser->id,
+            'service_type' => 'facon', 'billing_model' => 'par_sujet', 'billing_rate' => 5000]);
+        app(SlaughterService::class)->executeSlaughter($ordre, ['actual_quantity' => 20, 'total_live_weight_kg' => 40, 'total_carcass_weight_kg' => 30, 'execution_date' => today()->toDateString()]);
+
+        return $ordre->fresh();
+    };
+
+    $ordre = $faconExecute();
+    $facture = Sale::findOrFail($ordre->service_sale_id);
+    $this->post(route('slaughter.execute.annuler', $ordre), MOTIF_ANNULATION)->assertSessionHas('success');
+    expect($facture->fresh()->status)->toBe('annule')->and($ordre->fresh())->service_sale_id->toBeNull()->service_fee->toBeNull();
+
+    $ordre = $faconExecute();
+    app(\App\Actions\Sale\ValidateSale::class)->execute(Sale::findOrFail($ordre->service_sale_id));
+    $this->post(route('slaughter.execute.annuler', $ordre), MOTIF_ANNULATION)->assertSessionHas('error');
+    expect($ordre->fresh()->status)->toBe('termine');
+});
+
+/* ───────────── Réception d'expédition ───────────── */
+
+/** Saisie de réception ; $manque unités manquent sur la première ligne. */
+function saisieReception(Dispatch $bon, float $manque = 0): array
+{
+    return ['reception_date' => today()->toDateString(), 'items' => $bon->items->values()->map(fn ($l, $i) => [
+        'dispatch_item_id' => $l->id, 'quantity_received' => (float) $l->quantity_dispatched - ($i === 0 ? $manque : 0), 'quantity_damaged' => 0])->all()];
+}
+
+test('réception annulée : l’écart tombe avec elle, le bon se réceptionne de nouveau ou s’annule', function () {
+    $bon = bonAnnulable($this->farm->id, $this->lot->id);   // expédié par l'administrateur
+    $this->actingAs($this->managerUser)->post(route('dispatches.reception.store', $bon), saisieReception($bon, 20));
+    $recu = $bon->fresh()->reception;
+    $rapport = $recu->discrepancyReport;
+    expect($recu->status)->toBe('litige')->and($rapport)->not->toBeNull();
+
+    // L'expéditeur n'efface pas l'écart qui le concerne, même administrateur.
+    $this->actingAs($this->adminUser)->post(route('dispatches.reception.annuler', $recu), MOTIF_ANNULATION)->assertSessionHas('error');
+    // Sans le droit S non plus.
+    $this->actingAs($this->managerUser)->post(route('dispatches.reception.annuler', $recu), MOTIF_ANNULATION);
+    expect($bon->fresh()->reception)->not->toBeNull();
+
+    $responsable = \App\Models\User::factory()->create(['role_id' => $this->adminUser->role_id]);
+    SitesDuCompte::rattacher($responsable, [$this->farm->id]);
+    $this->actingAs($responsable);
+    $this->get(route('dispatches.show', $bon))->assertOk()->assertSee(route('dispatches.reception.annuler', $recu));
+    $this->post(route('dispatches.reception.annuler', $recu), MOTIF_ANNULATION)->assertSessionHas('success');
+    $this->post(route('dispatches.reception.annuler', $recu), MOTIF_ANNULATION)->assertSessionHas('error');
+
+    expect($bon->fresh())->status->toBe('expedie')->reception->toBeNull()->discrepancyReport->toBeNull()
+        ->and((float) Stock::where('item_name', 'Poulet fumé')->value('current_quantity'))->toBe(150.0);
+    $this->get(route('dispatches.show', $bon))->assertOk()->assertSee('Saisi deux fois')->assertSee($recu->reception_number);
+
+    // Le rapport annulé ne se tranche plus : il aurait clos l'expédition.
+    $this->put(route('dispatches.discrepancy.resolve', $rapport), ['resolution' => 'justifie', 'resolution_notes' => 'Casse'])->assertSessionHas('error');
+    expect($bon->fresh()->status)->toBe('expedie');
+
+    // Bonne saisie cette fois.
+    $this->actingAs($this->managerUser)->post(route('dispatches.reception.store', $bon), saisieReception($bon));
+    expect($bon->fresh()->reception->status)->toBe('valide');
+
+    // Réception annulée, l'expédition elle-même peut l'être : la marchandise revient.
+    $this->actingAs($responsable)->post(route('dispatches.reception.annuler', $bon->fresh()->reception), MOTIF_ANNULATION)->assertSessionHas('success');
+    $this->post(route('dispatches.annuler', $bon), MOTIF_ANNULATION)->assertSessionHas('success');
+    expect((float) Stock::where('item_name', 'Poulet fumé')->value('current_quantity'))->toBe(200.0);
+});
+
+test('réception dont l’écart est tranché : elle ne s’annule plus', function () {
+    $bon = bonAnnulable($this->farm->id, $this->lot->id);
+    $this->actingAs($this->managerUser)->post(route('dispatches.reception.store', $bon), saisieReception($bon, 20));
+    $recu = $bon->fresh()->reception;
+    $responsable = \App\Models\User::factory()->create(['role_id' => $this->adminUser->role_id]);
+    SitesDuCompte::rattacher($responsable, [$this->farm->id]);
+    $this->actingAs($responsable)->put(route('dispatches.discrepancy.resolve', $recu->discrepancyReport), ['resolution' => 'injustifie', 'resolution_notes' => 'Vol'])->assertSessionHas('success');
+
+    $this->post(route('dispatches.reception.annuler', $recu), MOTIF_ANNULATION)->assertSessionHas('error');
+    expect($bon->fresh())->status->toBe('clos')->reception->not->toBeNull();
 });
 
 /* ───────────── Éclosion et départs ───────────── */

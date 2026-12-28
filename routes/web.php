@@ -855,6 +855,7 @@ Route::middleware(['auth'])->group(function () {
         // dans ValidateReception.
         Route::get('/{dispatch}/reception', 'showReceptionForm')->name('reception.create');
         Route::post('/{dispatch}/reception', 'storeReception')->name('reception.store');
+        Route::post('/receptions/{reception}/annuler', [\App\Http\Controllers\AnnulationController::class, 'receptionExpedition'])->name('reception.annuler')->middleware('can:S');
         Route::post('/{dispatch}/annuler', [\App\Http\Controllers\AnnulationController::class, 'expedition'])->name('annuler')->middleware('can:S');
     });
 
@@ -994,6 +995,7 @@ Route::middleware(['auth'])->group(function () {
         // Exécution abattage
         Route::get('/orders/{order}/execute', 'showExecuteForm')->name('execute.form')->middleware('can:M');
         Route::post('/orders/{order}/execute', 'executeSlaughter')->name('execute.store')->middleware('can:M');
+        Route::post('/orders/{order}/annuler-abattage', [\App\Http\Controllers\AnnulationController::class, 'abattage'])->name('execute.annuler')->middleware('can:S');
 
         // Découpe
         Route::get('/orders/{order}/cutting', 'showCuttingForm')->name('cutting.form')->middleware('can:C');

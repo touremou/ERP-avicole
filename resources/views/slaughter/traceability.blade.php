@@ -96,6 +96,22 @@
                 @else
                     <p class="text-[10px] text-slate-400 m-0">{{ __("Non exécuté à ce jour.") }}</p>
                 @endif
+                @if($order->status === 'termine')
+                    @can('abattoir.S')
+                    @if($refus = $order->refusDAnnulerLAbattage())
+                        <p class="text-[9px] text-slate-400 mt-2 m-0">{{ __("Annulation impossible") }} — {{ $refus }}</p>
+                    @else
+                        <x-annuler :action="route('slaughter.execute.annuler', $order)" droit="abattoir.S" class="mt-2" :label="__('Annuler cet abattage')"
+                            :consequence="$order->isFacon()
+                                ? __('L’ordre redevient à exécuter et la facture en brouillon est annulée. Les relevés CCP et les pesées réelles restent au registre.')
+                                : __('Les carcasses sortent du stock, les sujets reviennent à leur lot et l’ordre redevient à exécuter. Les relevés CCP et les pesées réelles restent au registre.')" />
+                    @endif
+                    @endcan
+                @endif
+                @foreach($abattagesAnnules as $annule)
+                    <p class="text-[10px] font-black mt-2 m-0 line-through text-slate-400">{{ __("Exécuté le") }} {{ $annule->execution_date?->format('d/m/Y') }} — {{ number_format((float) $annule->total_carcass_weight_kg, 1, ',', ' ') }} kg {{ __("carcasse") }}</p>
+                    <x-annule :document="$annule" />
+                @endforeach
             </div>
 
             {{-- 3. CONTRÔLES CCP --}}
@@ -170,7 +186,8 @@
                  Donnée financière : règle « voir l'argent » (finances.voir). --}}
             @can('finances.voir')
             @php $eco = $order->economicSummary(); @endphp
-            @if($eco['mode'] === 'facon' || $eco['cost'] > 0 || $eco['output_value'] > 0)
+            {{-- Pas de marge avant l'abattage : elle s'affichait négative du coût entier. --}}
+            @if($order->result && ($eco['mode'] === 'facon' || $eco['cost'] > 0 || $eco['output_value'] > 0))
             <div class="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm">
                 <p class="text-[10px] font-black uppercase tracking-widest text-rose-600 mb-3"><i class="fa-solid fa-scale-balanced mr-1"></i> {{ __("5. Économie du lot") }}</p>
                 @if($eco['mode'] === 'facon')
