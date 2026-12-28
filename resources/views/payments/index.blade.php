@@ -112,11 +112,12 @@
                                     {{ $payment->reference ?? '—' }}
                                 </td>
                                 <td class="px-4 py-4 text-right">
-                                    <p class="text-sm font-black text-emerald-600">+{{ number_format($payment->amount, 0, ',', ' ') }}</p>
+                                    <p class="text-sm font-black {{ $payment->annulation ? 'line-through text-slate-400' : ($payment->amount > 0 ? 'text-emerald-600' : 'text-rose-600') }}">{{ $payment->amount > 0 ? '+' : '' }}{{ number_format($payment->amount, 0, ',', ' ') }}</p>
                                     <p class="text-[8px] text-slate-400">{{ currency() }}</p>
                                 </td>
                                 <td class="px-6 py-4 text-[10px] font-black text-slate-500">
                                     {{ $payment->receiver->name ?? '—' }}
+                                    @if($payment->annulation)<span class="block text-[8px] font-black uppercase text-rose-600">{{ __('Annulé') }}</span>@elseif(! $payment->refusDAnnulation())<x-annuler :action="route('payments.annuler', $payment)" droit="commerce.S" :consequence="__('La vente redevient due et l’argent ressort du compte.')" />@endif
                                 </td>
                             </tr>
                             @empty

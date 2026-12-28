@@ -8,21 +8,23 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use App\Traits\Annulable;
 use App\Traits\BelongsToFarm;
 
 class Dispatch extends Model
 {
-    use HasFactory, SoftDeletes, BelongsToFarm;
+    use HasFactory, SoftDeletes, BelongsToFarm, Annulable;
 
     protected $fillable = [
         'farm_id', 'dispatch_number', 'sale_id', 'dispatched_by', 'intended_receiver_id',
         'vehicle_plate', 'driver_name', 'driver_phone',
         'dispatch_date', 'dispatch_time', 'destination',
-        'status', 'notes', 'photo_path',
+        'status', 'notes', 'photo_path', 'destocke',
     ];
 
     protected $casts = [
         'dispatch_date' => 'date',
+        'destocke'      => 'boolean',
     ];
 
     // ─── RELATIONS ───

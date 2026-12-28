@@ -66,7 +66,7 @@
                     </thead>
                     <tbody class="divide-y divide-slate-50">
                         @forelse($receptions as $r)
-                        <tr @class(['hover:bg-slate-50/50 transition-all', 'bg-red-50/30' => $r->isRefused()])>
+                        <tr @class(['hover:bg-slate-50/50 transition-all', 'bg-red-50/30' => $r->isRefused(), 'opacity-60' => $r->estAnnule()])>
                             <td class="px-5 py-4">
                                 <p class="text-xs font-black text-slate-900">{{ $r->reception_date->format(setting('general.date_format', 'd/m/Y')) }}</p>
                                 @if($r->arrived_at)<p class="text-[7px] text-slate-400">{{ __("Arrivée") }} {{ $r->arrived_at->format('H:i') }}</p>@endif
@@ -123,6 +123,11 @@
                             <td class="px-5 py-4">
                                 <p class="text-[9px] font-black text-slate-600 uppercase">{{ $r->controller?->name ?? '—' }}</p>
                                 <p class="text-[7px] text-slate-400">{{ __("Relevé") }} {{ $r->releve_at?->format('d/m H:i') ?? '—' }} · {{ __("Sync") }} {{ $r->synced_at?->format('d/m H:i') ?? '—' }}</p>
+                                @if($r->estAnnule())
+                                    <x-annule :document="$r" class="mt-1" />
+                                @else
+                                    <x-annuler :action="route('slaughter.receptions.annuler', $r)" droit="abattoir.S" class="mt-1" :consequence="__('La ligne reste au registre, marquée annulée. L’achat lié est annulé.')" />
+                                @endif
                             </td>
                         </tr>
                         @empty

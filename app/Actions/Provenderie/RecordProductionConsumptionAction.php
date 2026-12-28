@@ -25,6 +25,7 @@ class RecordProductionConsumptionAction
 
         return DB::transaction(function () use ($production, $quantityProduced) {
             $totalCost = 0;
+            $consommation = [];
 
             foreach ($production->formula->items as $item) {
                 if (! $item->rawMaterial) {
@@ -56,12 +57,16 @@ class RecordProductionConsumptionAction
 
                 // Calcul du coût réel
                 $totalCost += $quantityNeeded * (float) $material->unit_cost;
+                $consommation[] = ['raw_material_id' => $material->id, 'quantite' => $quantityNeeded, 'cout' => (float) $material->unit_cost];
 
                 Log::info(
                     "[Provenderie] MP déstockée : {$material->name} " .
                     "-{$quantityNeeded} {$material->unit} pour OP #{$production->batch_number}"
                 );
             }
+
+            // Ce qui est VRAIMENT sorti : la formule peut changer avant une annulation.
+            $production->forceFill(['consommation' => $consommation])->save();
 
             return $totalCost;
         });

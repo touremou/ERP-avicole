@@ -80,4 +80,16 @@ class DispatchItem extends Model
     {
         return $this->impactsBatch() && in_array($this->unit, self::COUNT_UNITS);
     }
+
+    /** Unité comprise par le magasin — la même à la sortie et au retour. */
+    public function uniteDeStock(): string
+    {
+        return match ($this->unit) {
+            'alveole' => 'Alvéole',
+            'sac'     => 'Sac',
+            'litre'   => 'Litre',
+            'tete'    => 'Tête',
+            default   => 'KG',
+        };
+    }
 }

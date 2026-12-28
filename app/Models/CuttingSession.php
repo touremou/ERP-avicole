@@ -5,14 +5,16 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use App\Traits\Annulable;
 use App\Traits\BelongsToFarm;
 
 class CuttingSession extends Model
 {
-    use BelongsToFarm;
+    use BelongsToFarm, Annulable;
     protected $fillable = [
         'farm_id', 'uuid', 'slaughter_order_id', 'session_date', 'operator_id',
         'total_input_kg', 'total_output_kg', 'loss_kg', 'loss_percent', 'notes',
+        'carcasse_sortie_kg', 'carcasse_cout_kg',
     ];
 
     protected $casts = [

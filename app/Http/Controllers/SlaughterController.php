@@ -139,7 +139,7 @@ class SlaughterController extends Controller
             'cuttingSessions.products',
             'byproducts' => fn ($q) => $q->with('operator')->orderBy('collected_at'),
             // Cascade : transformations rattachées à l'ordre (fumage, marinade...).
-            'transformations' => fn ($q) => $q->with('operator')->orderBy('production_date'),
+            'transformations' => fn ($q) => $q->where('status', '!=', 'annule')->with('operator')->orderBy('production_date'),
         ]);
 
         if ($request->query('format') === 'pdf') {
@@ -153,7 +153,10 @@ class SlaughterController extends Controller
             return $pdf->download("dossier-lot-{$order->order_number}.pdf");
         }
 
-        return view('slaughter.traceability', compact('order'));
+        // À part : mêlées aux découpes valables, elles entreraient dans la marge.
+        $decoupesAnnulees = $order->cuttingSessions()->avecAnnules()->whereNotNull('annule_le')->with('annulePar')->get();
+
+        return view('slaughter.traceability', compact('order', 'decoupesAnnulees'));
     }
 
     public function storeOrder(Request $request)

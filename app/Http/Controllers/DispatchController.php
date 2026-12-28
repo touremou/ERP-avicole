@@ -28,10 +28,12 @@ class DispatchController extends Controller
     {
         if (Gate::denies('logistique.L')) return redirect()->route('dashboard')->with('error', 'Accès restreint.');
 
-        $query = Dispatch::with(['dispatcher', 'reception']);
+        $query = Dispatch::avecAnnules()->with(['dispatcher', 'reception', 'annulePar']);
 
-        if ($request->filled('status')) {
-            $query->where('status', $request->status);
+        if ($request->status === 'annule') {
+            $query->whereNotNull('annule_le');
+        } elseif ($request->filled('status')) {
+            $query->where('status', $request->status)->whereNull('annule_le');
         }
 
         $dispatches = $query->latest('dispatch_date')->paginate((int) setting('general.items_per_page', 20));
@@ -172,8 +174,8 @@ class DispatchController extends Controller
      */
     private function canReceive(Dispatch $dispatch): bool
     {
-        return Gate::allows('logistique.M')
-            || ($dispatch->intended_receiver_id !== null && $dispatch->intended_receiver_id === Auth::id());
+        return ! $dispatch->estAnnule() && (Gate::allows('logistique.M')
+            || ($dispatch->intended_receiver_id !== null && $dispatch->intended_receiver_id === Auth::id()));
     }
 
     public function showReceptionForm(Dispatch $dispatch)

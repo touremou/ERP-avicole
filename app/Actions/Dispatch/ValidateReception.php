@@ -24,6 +24,10 @@ class ValidateReception
      */
     public function execute(Dispatch $dispatch, array $data): Reception
     {
+        if ($dispatch->estAnnule()) {
+            throw new Exception(__('Cette expédition est annulée.'));
+        }
+
         if ($dispatch->reception()->exists()) {
             throw new Exception("L'expédition {$dispatch->dispatch_number} a déjà été réceptionnée.");
         }

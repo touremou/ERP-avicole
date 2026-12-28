@@ -46,6 +46,7 @@
                     <option value="en_route" {{ request('status') === 'en_route' ? 'selected' : '' }}>{{ __("En route") }}</option>
                     <option value="receptionne" {{ request('status') === 'receptionne' ? 'selected' : '' }}>{{ __("Réceptionné") }}</option>
                     <option value="clos" {{ request('status') === 'clos' ? 'selected' : '' }}>{{ __("Clos") }}</option>
+                    <option value="annule" {{ request('status') === 'annule' ? 'selected' : '' }}>{{ __("Annulé") }}</option>
                 </select>
                 <button type="submit" class="bg-slate-900 text-white px-5 py-3 rounded-2xl font-black text-[10px] uppercase tracking-widest border-none cursor-pointer">{{ __("Filtrer") }}</button>
             </form>
@@ -88,7 +89,9 @@
                                         'bg-amber-50 text-amber-600' => $dispatch->status === 'en_route',
                                         'bg-emerald-50 text-emerald-600' => $dispatch->status === 'receptionne',
                                         'bg-slate-900 text-white' => $dispatch->status === 'clos',
+                                        'line-through' => $dispatch->estAnnule(),
                                     ])>{{ str_replace('_', ' ', $dispatch->status) }}</span>
+                                    @if($dispatch->estAnnule())<span class="block mt-1 text-[8px] font-black uppercase text-rose-600">{{ __('Annulé') }}</span>@endif
                                 </td>
                                 <td class="px-4 py-4 text-center">
                                     @if($dispatch->reception)
@@ -103,7 +106,7 @@
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 text-right flex gap-2 justify-end">
-                                    @if(!$dispatch->reception && in_array($dispatch->status, ['expedie', 'en_route']))
+                                    @if(!$dispatch->estAnnule() && !$dispatch->reception && in_array($dispatch->status, ['expedie', 'en_route']))
                                         <a href="{{ route('dispatches.reception.create', $dispatch) }}" class="text-emerald-500 hover:text-emerald-700 no-underline text-xs" title="{{ __('Réceptionner') }}">
                                             <i class="fa-solid fa-clipboard-check"></i>
                                         </a>

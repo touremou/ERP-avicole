@@ -47,6 +47,12 @@
                 </div>
             </div>
 
+            @if($production->annule_le)
+                <x-annule :document="$production" class="mb-8 p-4 bg-rose-50 rounded-2xl" />
+            @elseif($production->status === 'Terminé')
+                <x-annuler :action="route('production.annuler', $production)" droit="provenderie.S" class="mb-6" :label="__('Annuler cette production')" :consequence="__('L’aliment sort du stock et les matières premières y reviennent.')" />
+            @endif
+
             {{-- MESSAGE DE STATUT (Visible si Terminé) --}}
             @if($production->status === 'Terminé')
                 <div class="mb-8 p-6 bg-emerald-50 border-2 border-emerald-200 rounded-[2rem] flex items-center justify-between print:hidden">

@@ -7,7 +7,7 @@
                    title="{{ __("Étiquette QR de traçabilité") }}">
                     <i class="fa-solid fa-qrcode"></i> {{ __("Étiquette") }}
                 </a>
-            @if(!$dispatch->reception && in_array($dispatch->status, ['expedie', 'en_route']))
+            @if(!$dispatch->estAnnule() && !$dispatch->reception && in_array($dispatch->status, ['expedie', 'en_route']))
                 {{-- Réception ouverte au RÉCEPTEUR DÉSIGNÉ ou à un responsable
                      logistique (droit M) en secours. L'anti-fraude (expéditeur ≠
                      récepteur) est appliquée à la validation. --}}
@@ -25,6 +25,13 @@
         <div class="max-w-5xl mx-auto sm:px-6 lg:px-8 italic font-bold text-left">
 
             <x-flash />
+
+            @if($dispatch->estAnnule())
+                <x-annule :document="$dispatch" class="mb-6 p-4 bg-rose-50 rounded-2xl" />
+            @elseif(! $dispatch->is_received && ! $dispatch->reception)
+                <x-annuler :action="route('dispatches.annuler', $dispatch)" droit="logistique.S" class="mb-6" :label="__('Annuler cette expédition')"
+                    :consequence="$dispatch->sale_id ? __('Le bon est annulé ; la marchandise reste sortie par la vente, qui peut être réexpédiée.') : __('La marchandise revient au stock et les sujets à leur lot.')" />
+            @endif
 
             {{-- INFOS TRANSPORT --}}
             <div class="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-sm mb-6">
@@ -52,11 +59,12 @@
                         <p class="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-1">{{ __("Statut") }}</p>
                         <span @class([
                             'text-[9px] font-black uppercase px-4 py-2 rounded-full inline-block',
-                            'bg-blue-50 text-blue-600' => $dispatch->status === 'expedie',
+                            'bg-rose-50 text-rose-600' => $dispatch->estAnnule(),
+                            'bg-blue-50 text-blue-600' => $dispatch->status === 'expedie' && ! $dispatch->estAnnule(),
                             'bg-amber-50 text-amber-600' => $dispatch->status === 'en_route',
                             'bg-emerald-50 text-emerald-600' => $dispatch->status === 'receptionne',
                             'bg-slate-900 text-white' => $dispatch->status === 'clos',
-                        ])>{{ str_replace('_', ' ', $dispatch->status) }}</span>
+                        ])>{{ $dispatch->estAnnule() ? __('Annulé') : str_replace('_', ' ', $dispatch->status) }}</span>
                     </div>
                 </div>
             </div>

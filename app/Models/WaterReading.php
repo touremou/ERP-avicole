@@ -4,12 +4,13 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use App\Traits\Annulable;
 use App\Traits\BelongsToFarm;
 use App\Models\Building;
 
 class WaterReading extends Model
 {
-    use BelongsToFarm;
+    use BelongsToFarm, Annulable;
     protected $fillable = [
         'uuid',
         'farm_id', 'water_source_id', 'building_id', 'reading_date', 'user_id',

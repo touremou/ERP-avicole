@@ -36,7 +36,7 @@ class ChickDispatchController extends Controller
         $incubation->load(['incubator', 'batch', 'chickDispatches.batch', 'chickDispatches.client']);
 
         $remaining = $this->getRemaining($incubation);
-        $dispatches = $incubation->chickDispatches()->orderBy('created_at', 'desc')->get();
+        $dispatches = $incubation->chickDispatches()->avecAnnules()->with(['annulePar', 'sale'])->orderBy('created_at', 'desc')->get();
 
         // Bâtiments physiques (hors zone virtuelle de traçabilité) à vocation
         // volaille, enrichis de leur place restante (capacité − effectif actif).
