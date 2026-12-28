@@ -64,7 +64,7 @@ function clientAnnulation(int $ferme): Client
 
 function venteEncaisseeAnnulable(int $ferme): Sale
 {
-    $caisse = TreasuryAccount::create(['farm_id' => $ferme, 'name' => 'Caisse test', 'type' => 'caisse', 'balance' => 0, 'is_active' => true]);
+    $caisse = TreasuryAccount::create(['farm_id' => $ferme, 'name' => 'Caisse test', 'type' => 'caisse', 'current_balance' => 0, 'is_active' => true]);
     $vente  = (new \App\Actions\Sale\CreateSale())->execute(['client_id' => clientAnnulation($ferme)->id, 'sale_date' => today()->subDays(40)->toDateString(),
         'type' => 'bon_livraison', 'tax_rate' => 0,
         'items' => [['product_type' => 'service', 'product_name' => 'Transport', 'quantity' => 1, 'unit' => 'piece', 'unit_price' => 50_000]]]);
@@ -78,7 +78,8 @@ function venteEncaisseeAnnulable(int $ferme): Sale
 test('encaissement annulé : vente due, compte vidé, original intact, écriture datée du jour', function () {
     $vente = venteEncaisseeAnnulable($this->farm->id);
     $paiement = $vente->payments()->first();
-    expect($vente->payment_status)->toBe('solde');
+    expect($vente->payment_status)->toBe('solde')
+        ->and((float) TreasuryAccount::where('name', 'Caisse test')->firstOrFail()->current_balance)->toBe(50_000.0);
 
     $this->post(route('payments.annuler', $paiement), MOTIF_ANNULATION)->assertSessionHas('success');
 
@@ -89,7 +90,7 @@ test('encaissement annulé : vente due, compte vidé, original intact, écriture
         ->and((float) $inverse->amount)->toBe(-50_000.0)
         ->and($inverse->payment_date->isToday())->toBeTrue()
         ->and($inverse->notes)->toContain('Saisi deux fois')
-        ->and((float) TreasuryAccount::where('name', 'Caisse test')->value('balance'))->toBe(0.0)
+        ->and((float) TreasuryAccount::where('name', 'Caisse test')->firstOrFail()->current_balance)->toBe(0.0)
         ->and((float) $vente->client->fresh()->balance)->toBe(50_000.0);
 
     // Double-clic, ou annulation de l'annulation : refusés.
