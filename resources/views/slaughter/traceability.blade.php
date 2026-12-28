@@ -187,7 +187,7 @@
             @can('finances.voir')
             @php $eco = $order->economicSummary(); @endphp
             {{-- Pas de marge avant l'abattage : elle s'affichait négative du coût entier. --}}
-            @if($order->result && ($eco['mode'] === 'facon' || $eco['cost'] > 0 || $eco['output_value'] > 0))
+            @if(($order->result || $order->status === 'termine') && ($eco['mode'] === 'facon' || $eco['cost'] > 0 || $eco['output_value'] > 0))
             <div class="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm">
                 <p class="text-[10px] font-black uppercase tracking-widest text-rose-600 mb-3"><i class="fa-solid fa-scale-balanced mr-1"></i> {{ __("5. Économie du lot") }}</p>
                 @if($eco['mode'] === 'facon')
