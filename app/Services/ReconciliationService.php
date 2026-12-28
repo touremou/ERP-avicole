@@ -130,6 +130,9 @@ class ReconciliationService
      */
     public function resolve(DiscrepancyReport $report, string $resolution, string $notes): void
     {
+        if ($report->estAnnule()) {
+            throw new \Exception(__('Ce rapport est annulé avec sa réception.'));
+        }
         if ($report->is_resolved) {
             throw new \Exception("Ce rapport est déjà résolu.");
         }

@@ -10,11 +10,12 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use App\Traits\Annulable;
 use App\Traits\BelongsToFarm;
 
 class SlaughterResult extends Model
 {
-    use BelongsToFarm;
+    use BelongsToFarm, Annulable;
     protected $fillable = [
         'farm_id',
         'slaughter_order_id', 'total_carcass_weight_kg', 'carcass_yield_percent', 'presentation',

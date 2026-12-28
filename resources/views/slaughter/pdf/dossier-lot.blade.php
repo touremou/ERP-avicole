@@ -127,7 +127,7 @@
         <span class="muted">Les produits restent propriété du client (RG-07) — aucun n'entre au stock vendable.</span></p>
     @else
         @php $eco = $order->economicSummary(); @endphp
-        @if($eco['cost'] > 0 || $eco['output_value'] > 0)
+        @if(($order->result || $order->status === 'termine') && ($eco['cost'] > 0 || $eco['output_value'] > 0))
         <h2>5. Économie du lot (marge par gamme)</h2>
         <p style="margin:0 0 4px">{{ $eco['cost_label'] ?? 'Coût matière' }} : <strong>{{ number_format((float) $eco['cost'], 0, ',', ' ') }} {{ setting('general.currency', 'GNF') }}</strong>@if($eco['cost_per_kg'] > 0) · {{ number_format((float) $eco['cost_per_kg'], 0, ',', ' ') }} {{ setting('general.currency', 'GNF') }} /kg @endif</p>
         @if(count($eco['gammes'] ?? []))

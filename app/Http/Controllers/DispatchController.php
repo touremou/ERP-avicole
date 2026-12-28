@@ -162,7 +162,9 @@ class DispatchController extends Controller
 
         $dispatch->load(['items', 'dispatcher', 'intendedReceiver', 'reception.items.dispatchItem', 'reception.receiver', 'discrepancyReport']);
 
-        return view('dispatches.show', compact('dispatch'));
+        $receptionsAnnulees = $dispatch->reception()->avecAnnules()->whereNotNull('annule_le')->with(['annulePar', 'receiver', 'items'])->get();
+
+        return view('dispatches.show', compact('dispatch', 'receptionsAnnulees'));
     }
 
     // ─── RÉCEPTION ───

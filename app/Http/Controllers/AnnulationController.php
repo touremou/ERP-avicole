@@ -9,6 +9,8 @@ use App\Models\Dispatch;
 use App\Models\Incubation;
 use App\Models\MillProduction;
 use App\Models\Payment;
+use App\Models\Reception;
+use App\Models\SlaughterOrder;
 use App\Models\SlaughterReception;
 use App\Models\WaterReading;
 use App\Services\SlaughterService;
@@ -38,6 +40,16 @@ class AnnulationController extends Controller
     public function receptionVif(Request $request, SlaughterReception $reception, Annulation\AnnulerReceptionVif $action): RedirectResponse
     {
         return $this->annuler($request, 'abattoir.S', fn ($m) => $action->execute($reception, $m), __('Réception annulée.'));
+    }
+
+    public function receptionExpedition(Request $request, Reception $reception, Annulation\AnnulerReceptionExpedition $action): RedirectResponse
+    {
+        return $this->annuler($request, 'logistique.S', fn ($m) => $action->execute($reception, $m), __('Réception annulée : l’expédition est de nouveau à réceptionner.'));
+    }
+
+    public function abattage(Request $request, SlaughterOrder $order, SlaughterService $service): RedirectResponse
+    {
+        return $this->annuler($request, 'abattoir.S', fn ($m) => $service->annulerAbattage($order, $m), __('Abattage annulé : l’ordre est de nouveau à exécuter.'));
     }
 
     public function decoupe(Request $request, CuttingSession $session, SlaughterService $service): RedirectResponse

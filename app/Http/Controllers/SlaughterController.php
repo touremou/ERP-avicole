@@ -156,7 +156,9 @@ class SlaughterController extends Controller
         // À part : mêlées aux découpes valables, elles entreraient dans la marge.
         $decoupesAnnulees = $order->cuttingSessions()->avecAnnules()->whereNotNull('annule_le')->with('annulePar')->get();
 
-        return view('slaughter.traceability', compact('order', 'decoupesAnnulees'));
+        $abattagesAnnules = $order->result()->avecAnnules()->whereNotNull('annule_le')->with('annulePar')->get();
+
+        return view('slaughter.traceability', compact('order', 'decoupesAnnulees', 'abattagesAnnules'));
     }
 
     public function storeOrder(Request $request)

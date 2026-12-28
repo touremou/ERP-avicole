@@ -56,6 +56,15 @@ class ValidateReception
         }
 
         return DB::transaction(function () use ($dispatch, $data) {
+            // Relu SOUS verrou : deux réceptions simultanées, ou une annulation
+            // de l'expédition pendant la saisie, passaient les gardes ci-dessus.
+            $dispatch = Dispatch::avecAnnules()->lockForUpdate()->findOrFail($dispatch->id);
+            if ($dispatch->estAnnule()) {
+                throw new Exception(__('Cette expédition est annulée.'));
+            }
+            if ($dispatch->reception()->exists()) {
+                throw new Exception("L'expédition {$dispatch->dispatch_number} a déjà été réceptionnée.");
+            }
 
             // ─── 1. CRÉER LA RÉCEPTION ───
             // Numérotation par le service central. Elle se faisait ici à la main,

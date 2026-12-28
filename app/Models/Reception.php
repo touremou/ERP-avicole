@@ -6,11 +6,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use App\Traits\Annulable;
 use App\Traits\BelongsToFarm;
 
 class Reception extends Model
 {
-    use BelongsToFarm;
+    use BelongsToFarm, Annulable;
     protected $fillable = [
         'farm_id', 'dispatch_id', 'reception_number', 'received_by',
         'reception_date', 'reception_time',
@@ -65,5 +66,20 @@ class Reception extends Model
     public function getTotalMissingAttribute(): float
     {
         return (float) $this->items()->sum('quantity_missing');
+    }
+
+    /** Pourquoi cette réception ne s'annule pas — ou null. Lu par l'écran et par l'action. */
+    public function refusDAnnulation(): ?string
+    {
+        if ($this->discrepancyReport?->is_resolved) {
+            return __('L’écart de cette réception a été tranché : elle ne s’annule plus.');
+        }
+        // Même séparation qu'à la réception : l'expéditeur effacerait sinon
+        // l'écart qui le met en cause.
+        if ($this->dispatch?->dispatched_by !== null && $this->dispatch->dispatched_by === auth()->id()) {
+            return __('Anti-fraude : l’expéditeur ne peut pas annuler la réception de sa propre expédition.');
+        }
+
+        return null;
     }
 }

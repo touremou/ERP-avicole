@@ -348,4 +348,30 @@ class SlaughterOrder extends Model
             'gammes' => $gammes,
         ];
     }
+
+    /** Pourquoi l'abattage de cet ordre ne s'annule pas — ou null. Lu par l'écran et par l'action. */
+    public function refusDAnnulerLAbattage(): ?string
+    {
+        if ($this->isBlocked()) {
+            return __('L’ordre :number est bloqué pour raison sanitaire : libérez-le d’abord.', ['number' => $this->order_number]);
+        }
+        if ($this->status !== 'termine') {
+            return __('L’abattage de l’ordre :number n’est pas exécuté.', ['number' => $this->order_number]);
+        }
+        if ($this->isClosed()) {
+            return __('Le cycle :number est clôturé (checklist HACCP signée).', ['number' => $this->order_number]);
+        }
+        if ($this->cuttingSessions()->exists()) {
+            return __('La carcasse a été découpée : annulez d’abord la découpe.');
+        }
+        if ($this->transformations()->where('status', '!=', 'annule')->exists()) {
+            return __('Une transformation est rattachée à cet abattage : il ne s’annule plus.');
+        }
+        $facture = $this->isFacon() ? $this->serviceSale : null;
+        if ($facture && ! $facture->trashed() && ! in_array($facture->status, ['brouillon', 'annule'], true)) {
+            return __('La prestation est déjà facturée (:ref) : annulez d’abord cette vente.', ['ref' => $facture->reference]);
+        }
+
+        return null;
+    }
 }
