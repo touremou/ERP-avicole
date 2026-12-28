@@ -55,6 +55,7 @@ class RecomputeChickCosts extends Command
         $dispatches = ChickDispatch::withoutGlobalScopes()
             ->where('destination_type', 'elevage')
             ->whereNotNull('batch_id')
+            ->whereNull('annule_le')
             ->with('incubation')
             ->get();
 

@@ -68,13 +68,18 @@
                             </button>
                             <div x-show="openHistory" x-cloak x-transition class="mt-2 space-y-1">
                                 @foreach($sourceRefills->take(10) as $r)
-                                <div class="flex items-center justify-between px-3 py-1.5 bg-white rounded-lg border border-slate-100">
+                                <div class="flex flex-wrap items-center justify-between px-3 py-1.5 bg-white rounded-lg border border-slate-100">
                                     <div class="flex items-center gap-2">
                                         <span class="text-[9px] font-black text-cyan-600">💧 +{{ number_format((float) $r->volume_added_liters, 0, ',', ' ') }} L</span>
                                         <span class="text-[8px] font-bold text-slate-400">{{ optional($r->reading_date)->translatedFormat('d M Y') }}</span>
                                     </div>
                                     @if((float) $r->cost > 0)
                                         <span class="text-[8px] font-black text-slate-500">{{ number_format((float) $r->cost, 0, ',', ' ') }}</span>
+                                    @endif
+                                    @if($r->estAnnule())
+                                        <x-annule :document="$r" class="w-full" />
+                                    @else
+                                        <x-annuler :action="route('utilities.water.refills.annuler', $r)" droit="ressources.S" class="w-full" :consequence="__('L’eau et son coût sont retirés de la citerne.')" />
                                     @endif
                                 </div>
                                 @endforeach

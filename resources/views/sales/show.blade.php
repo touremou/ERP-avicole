@@ -146,8 +146,10 @@
                     @forelse($sale->payments as $payment)
                         <div class="flex items-center justify-between p-3 bg-slate-50 rounded-xl mb-2">
                             <div>
-                                <p class="text-xs font-black text-emerald-600">+{{ number_format($payment->amount, 0, ',', ' ') }} {{ setting('general.currency', 'GNF') }}</p>
+                                <p class="text-xs font-black {{ $payment->annulation ? 'line-through text-slate-400' : ($payment->amount > 0 ? 'text-emerald-600' : 'text-rose-600') }}">{{ $payment->amount > 0 ? '+' : '' }}{{ number_format($payment->amount, 0, ',', ' ') }} {{ setting('general.currency', 'GNF') }}</p>
                                 <p class="text-[8px] font-black text-slate-400 uppercase tracking-widest">{{ $payment->method_label }} — {{ $payment->payment_date->translatedFormat('d/m/Y') }}</p>
+                                @if($payment->annule_payment_id)<p class="text-[9px] text-slate-500 m-0">{{ $payment->notes }}</p>@endif
+                                @if($payment->annulation)<span class="block text-[8px] font-black uppercase text-rose-600">{{ __('Annulé') }}</span>@elseif(! $payment->refusDAnnulation())<x-annuler :action="route('payments.annuler', $payment)" droit="commerce.S" :consequence="__('La vente redevient due et l’argent ressort du compte.')" />@endif
                             </div>
                             <span class="text-[8px] font-black text-slate-400 italic">{{ $payment->receiver->name ?? '' }}</span>
                         </div>

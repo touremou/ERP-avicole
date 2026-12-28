@@ -32,6 +32,8 @@ class MillProduction extends Model
     ];
 
     protected $casts = [
+        'consommation' => 'array',
+        'annule_le' => 'datetime',
         'started_at' => 'datetime',
         'finished_at' => 'datetime',
         'quantity_produced' => 'decimal:2',
@@ -218,5 +220,10 @@ class MillProduction extends Model
         return $enPanne->isEmpty() ? null : __('Machine en panne : :noms — à réparer (statut « Opérationnel ») avant de clôturer.', [
             'noms' => $enPanne->implode(', '),
         ]);
+    }
+
+    public function annulePar(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'annule_par');
     }
 }

@@ -46,6 +46,10 @@ class CreateDispatch
             ]);
 
             // ─── 3. CRÉER LES LIGNES ET DÉSTOCKER ───
+            // Photographié ici : la vente liée peut changer d'état ensuite, et
+            // l'annulation du bon ne doit rendre que ce que LUI a sorti.
+            $dispatch->update(['destocke' => ! $this->saleAlreadyDestocked($dispatch)]);
+
             foreach ($data['items'] as $item) {
                 $dispatchItem = DispatchItem::create([
                     'dispatch_id'          => $dispatch->id,
@@ -119,13 +123,7 @@ class CreateDispatch
                 (float) $item->quantity_dispatched,
                 'out',
                 "Expédition {$item->dispatch->dispatch_number} → {$item->dispatch->destination}",
-                match ($item->unit) {
-                    'alveole' => 'Alvéole',
-                    'sac'     => 'Sac',
-                    'litre'   => 'Litre',
-                    'tete'    => 'Tête',
-                    default   => 'KG',
-                }
+                $item->uniteDeStock()
             );
 
             if (! $result) {

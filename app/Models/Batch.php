@@ -847,7 +847,7 @@ class Batch extends Model
     public function reprendreDesSujets(int $sujets): void
     {
         if (! $this->accepteImputation()) {
-            throw new \Exception(__('Le lot :code est clôturé : rouvrez-le avant d’y faire revenir des sujets, sa marge devra être recalculée.', ['code' => $this->code]));
+            throw new \DomainException(__('Le lot :code est clôturé : rouvrez-le avant d’y faire revenir des sujets, sa marge devra être recalculée.', ['code' => $this->code]));
         }
 
         $this->increment('current_quantity', $sujets);

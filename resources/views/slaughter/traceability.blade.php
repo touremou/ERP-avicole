@@ -129,9 +129,17 @@
                     <p class="text-[10px] text-slate-500 mb-2">
                         @foreach($session->products as $product){{ $product->product_name ?? $product->product_type }}@if($product->calibre) <span class="text-slate-400">[{{ $product->calibre }}]</span>@endif : <span class="font-black">{{ number_format((float) $product->quantity_kg, 1, ',', ' ') }} kg</span>@if($product->packaging && $product->packaging !== 'vrac') <span class="text-indigo-500">{{ $product->pack_count ? $product->pack_count . '×' : '' }}{{ ucfirst($product->packaging) }}</span>@endif @if(!$loop->last) · @endif @endforeach
                     </p>
+                    @if(! $order->isClosed())
+                        <x-annuler :action="route('slaughter.cutting.annuler', $session)" droit="abattoir.S" class="mb-2" :label="__('Annuler cette découpe')" :consequence="__('Les morceaux sortent du stock et la carcasse y revient.')" />
+                    @endif
                 @empty
                     <p class="text-[10px] text-slate-400 mb-2">{{ __("Pas de découpe — carcasses entières.") }}</p>
                 @endforelse
+
+                @foreach($decoupesAnnulees as $session)
+                    <p class="text-xs font-black m-0 line-through text-slate-400">{{ __("Découpe du :date — :kg kg entrés", ['date' => $session->session_date?->format('d/m/Y') ?? '—', 'kg' => number_format((float) $session->total_input_kg, 1, ',', ' ')]) }}</p>
+                    <x-annule :document="$session" class="mb-2" />
+                @endforeach
 
                 @if($order->byproducts->isNotEmpty())
                     <p class="text-[9px] font-black uppercase text-slate-400 tracking-widest mt-3 mb-1">{{ __("Sous-produits") }}</p>

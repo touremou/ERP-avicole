@@ -15,7 +15,7 @@ class PaymentController extends Controller
     {
         if (Gate::denies('commerce.L')) return redirect()->route('dashboard')->with('error', 'Accès restreint.');
 
-        $query = Payment::with(['sale.client', 'receiver']);
+        $query = Payment::with(['sale.client', 'receiver', 'annulation']);
 
         if ($request->filled('method')) {
             $query->where('method', $request->method);

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Traits\Annulable;
 use App\Traits\BelongsToFarm;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -17,7 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class SlaughterReception extends Model
 {
-    use BelongsToFarm;
+    use BelongsToFarm, Annulable;
 
     public const SANITARY_STATES = ['conforme', 'reserves', 'non_conforme'];
     public const FASTING = ['oui', 'non', 'partielle'];

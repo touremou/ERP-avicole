@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\Gate;
 
 /**
  * Réception du vif (CCP 1) — contrôle ante-mortem à l'arrivée des volailles.
- * REGISTRE IMMUABLE (RG-06) : création uniquement, aucune route
+ * REGISTRE IMMUABLE (RG-06) : ni modification ni suppression. Une saisie fausse
+ * s'ANNULE avec motif et reste au registre (AnnulationController) ; aucune route
  * edit/update/destroy — l'enregistrement est validé à la création.
  */
 class SlaughterReceptionController extends Controller
@@ -20,7 +21,7 @@ class SlaughterReceptionController extends Controller
     {
         if (Gate::denies('abattoir.L')) return redirect()->route('dashboard')->with('error', 'Accès restreint.');
 
-        $receptions = SlaughterReception::with(['provider', 'controller', 'supplierInvoice'])
+        $receptions = SlaughterReception::avecAnnules()->with(['provider', 'controller', 'supplierInvoice', 'annulePar'])
             ->when($request->filled('from'), fn ($q) => $q->whereDate('reception_date', '>=', $request->input('from')))
             ->when($request->filled('to'), fn ($q) => $q->whereDate('reception_date', '<=', $request->input('to')))
             ->when($request->filled('provider_id'), fn ($q) => $q->where('provider_id', $request->input('provider_id')))

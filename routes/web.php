@@ -281,6 +281,7 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/{id}/label', [TraceabilityController::class, 'millLabel'])->name('label')->middleware('can:L');
             Route::get('/{id}', 'show')->name('show')->middleware('can:L');
             Route::put('/{id}/complete', 'complete')->name('complete')->middleware('can:M');
+            Route::post('/{production}/annuler-cloture', [\App\Http\Controllers\AnnulationController::class, 'production'])->name('annuler')->middleware('can:S');
             Route::put('/{id}/cancel', 'cancel')->name('cancel')->middleware('can:M');
         });
 
@@ -453,12 +454,14 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/store', 'store')->name('store')->middleware('can:C');
         Route::post('/{incubation}/mirage', 'recordMirage')->name('mirage')->middleware('can:M');
         Route::post('/{incubation}/hatch', 'recordHatch')->name('hatch')->middleware('can:M');
+        Route::post('/{incubation}/eclosion/annuler', [\App\Http\Controllers\AnnulationController::class, 'eclosion'])->name('hatch.annuler')->middleware('can:S');
         Route::delete('/{incubation}', 'destroy')->name('destroy')->middleware('can:S');
     });
 
     // Dispatch poussins post-éclosion
     Route::get('/incubations/{incubation}/dispatch', [ChickDispatchController::class, 'show'])->name('chick-dispatches.show')->middleware('can:L');
     Route::post('/incubations/{incubation}/dispatch', [ChickDispatchController::class, 'store'])->name('chick-dispatches.store')->middleware('can:C');
+    Route::post('/chick-dispatches/{depart}/annuler', [\App\Http\Controllers\AnnulationController::class, 'departPoussins'])->name('chick-dispatches.annuler')->middleware('can:S');
 
     Route::prefix('incubators-devices')->name('incubators.')->controller(IncubatorController::class)->group(function () {
         Route::get('/', 'index')->name('index')->middleware('can:L');
@@ -755,6 +758,7 @@ Route::middleware(['auth'])->group(function () {
     Route::prefix('payments')->name('payments.')->controller(PaymentController::class)->group(function () {
         Route::get('/', 'index')->name('index')->middleware('can:L');
         Route::post('/', 'store')->name('store')->middleware('can:C');
+        Route::post('/{payment}/annuler', [\App\Http\Controllers\AnnulationController::class, 'encaissement'])->name('annuler')->middleware('can:S');
     });
 
     // ─── REGISTRE DES DÉPENSES (module: depenses) ───
@@ -851,6 +855,7 @@ Route::middleware(['auth'])->group(function () {
         // dans ValidateReception.
         Route::get('/{dispatch}/reception', 'showReceptionForm')->name('reception.create');
         Route::post('/{dispatch}/reception', 'storeReception')->name('reception.store');
+        Route::post('/{dispatch}/annuler', [\App\Http\Controllers\AnnulationController::class, 'expedition'])->name('annuler')->middleware('can:S');
     });
 
     // ──────────────────────────────────────────────
@@ -869,6 +874,7 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('/water-sources/{source}', 'destroyWaterSource')->name('water.sources.destroy')->middleware('can:S');
         Route::post('/water-readings', 'storeWaterReading')->name('water.readings.store')->middleware('can:C');
         Route::post('/water-sources/{source}/refill', 'refillWaterSource')->name('water.sources.refill')->middleware('can:C');
+        Route::post('/water-refills/{releve}/annuler', [\App\Http\Controllers\AnnulationController::class, 'ravitaillement'])->name('water.refills.annuler')->middleware('can:S');
 
         // Sources d'énergie
         Route::get('/energy-sources', 'energySources')->name('energy.sources')->middleware('can:L');
@@ -967,6 +973,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/receptions', [\App\Http\Controllers\SlaughterReceptionController::class, 'index'])->name('receptions.index')->middleware('can:L');
         Route::get('/receptions/create', [\App\Http\Controllers\SlaughterReceptionController::class, 'create'])->name('receptions.create')->middleware('can:C');
         Route::post('/receptions', [\App\Http\Controllers\SlaughterReceptionController::class, 'store'])->name('receptions.store')->middleware('can:C');
+        Route::post('/receptions/{reception}/annuler', [\App\Http\Controllers\AnnulationController::class, 'receptionVif'])->name('receptions.annuler')->middleware('can:S');
 
         // Registres HACCP (CCP, températures, nettoyage) — INSERT-ONLY (RG-06).
         Route::get('/registres', [\App\Http\Controllers\HaccpRegisterController::class, 'registersHub'])->name('registres.index')->middleware('can:L');
@@ -991,6 +998,7 @@ Route::middleware(['auth'])->group(function () {
         // Découpe
         Route::get('/orders/{order}/cutting', 'showCuttingForm')->name('cutting.form')->middleware('can:C');
         Route::post('/orders/{order}/cutting', 'storeCutting')->name('cutting.store')->middleware('can:C');
+        Route::post('/decoupes/{session}/annuler', [\App\Http\Controllers\AnnulationController::class, 'decoupe'])->name('cutting.annuler')->middleware('can:S');
 
         // Recettes de désassemblage (BOM inversée) — paramétrage par ferme.
         Route::get('/recipes', [\App\Http\Controllers\CuttingRecipeController::class, 'index'])->name('recipes.index')->middleware('can:L');

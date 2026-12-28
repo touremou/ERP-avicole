@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Traits\Annulable;
 use App\Traits\BelongsToFarm;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ChickDispatch extends Model
 {
-    use BelongsToFarm;
+    use BelongsToFarm, Annulable;
 
     protected $fillable = [
         'farm_id', 'incubation_id', 'destination_type', 'quantity',

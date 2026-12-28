@@ -113,7 +113,7 @@ class SaleController extends Controller
         // 🔒 CORRECTION : commerce.L
         if (Gate::denies('commerce.L')) return back()->with('error', 'Accès restreint aux détails de la vente.');
 
-        $sale->load(['client', 'items', 'payments.receiver', 'user']);
+        $sale->load(['client', 'items', 'payments.receiver', 'payments.annulation', 'user']);
 
         // L'encaissement express passe par la caisse → n'est proposé que si une
         // session de caisse est ouverte (cohérent avec le verrou du PosController).

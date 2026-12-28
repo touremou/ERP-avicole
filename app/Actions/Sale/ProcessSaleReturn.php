@@ -180,7 +180,7 @@ class ProcessSaleReturn
                     'method'       => $refundMethod,
                     // Le remboursement sort du compte qui a encaissé : sans lui,
                     // il tombait sur la première caisse et faussait les deux.
-                    'treasury_account_id' => $sale->payments()->where('amount', '>', 0)->where('method', $refundMethod)
+                    'treasury_account_id' => $sale->payments()->valables()->where('method', $refundMethod)
                         ->whereNotNull('treasury_account_id')->latest('id')->value('treasury_account_id'),
                     'received_by'  => Auth::id(),
                     'notes'        => "Remboursement retour {$return->reference}",

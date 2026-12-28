@@ -141,6 +141,11 @@
                             <i class="fas fa-paper-plane mr-2"></i> Dispatcher <span x-text="qty"></span> poussins
                         </button>
                     </form>
+                    @elseif($incubation->status !== 'clos')
+                    <div class="bg-white p-10 rounded-[3rem] border border-slate-100 text-center">
+                        <p class="text-[10px] font-black text-slate-500 uppercase tracking-widest">{{ __("Éclosion à saisir") }}</p>
+                        <x-annule :document="$incubation" class="mt-2" />
+                    </div>
                     @else
                     <div class="bg-emerald-50 p-10 rounded-[3rem] border border-emerald-200 text-center">
                         <i class="fa-solid fa-check-double text-emerald-400 text-3xl mb-3"></i>
@@ -152,6 +157,9 @@
                 {{-- SIDEBAR : HISTORIQUE DES DISPATCHES --}}
                 <div class="space-y-6">
                     <div class="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm">
+                        @if($incubation->status === 'clos' && $incubation->poussinsPartis() === 0)
+                        <x-annuler :action="route('incubations.hatch.annuler', $incubation)" droit="production.S" class="mb-4" :label="__('Annuler cette éclosion')" :consequence="__('Le cycle revient au mirage et attend une nouvelle saisie.')" />
+                        @endif
                         <h3 class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
                             <i class="fa-solid fa-list-check text-blue-500"></i> Dispatches effectués
                         </h3>
@@ -175,6 +183,15 @@
                                 @if($d->notes)
                                     <p class="text-[8px] text-slate-400 mt-1 normal-case">{{ $d->notes }}</p>
                                 @endif
+                                @if($d->estAnnule())
+                                    <x-annule :document="$d" class="mt-1" />
+                                @elseif($d->sale_id && $d->sale?->status === 'annule')
+                                    <p class="text-[10px] font-black text-rose-600 m-0">{{ __('Vente annulée : poussins rendus au couvoir.') }}</p>
+                                @elseif($d->sale_id)
+                                    <p class="text-[9px] text-slate-500 m-0">{{ __('Pour annuler, annulez la vente :ref.', ['ref' => $d->sale?->reference]) }}</p>
+                                @else
+                                    <x-annuler :action="route('chick-dispatches.annuler', $d)" droit="production.S" class="mt-1" :consequence="__('Les poussins reviennent au couvoir.')" />
+                                @endif
                             </div>
                             @endforeach
                         </div>
@@ -187,7 +204,7 @@
                     @if($dispatches->count() > 0)
                     <div class="bg-slate-900 p-6 rounded-[2.5rem] text-white">
                         <h3 class="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-4">Répartition</h3>
-                        @foreach($dispatches->groupBy('destination_type') as $type => $group)
+                        @foreach($dispatches->reject->estAnnule()->groupBy('destination_type') as $type => $group)
                         <div class="flex justify-between mb-2">
                             <span class="text-[9px] font-black text-slate-400 uppercase">
                                 {{ match($type) { 'elevage' => '🏠 Élevage', 'vente' => '💰 Vente', 'stock' => '📦 Stock', 'perte' => '⚠️ Perte', default => $type } }}
@@ -195,7 +212,7 @@
                             <span class="text-sm font-black text-white">{{ number_format($group->sum('quantity')) }}</span>
                         </div>
                         @endforeach
-                        @php $totalRevenue = $dispatches->where('destination_type', 'vente')->sum('total_amount'); @endphp
+                        @php $totalRevenue = $dispatches->reject->estAnnule()->where('destination_type', 'vente')->sum('total_amount'); @endphp
                         @if($totalRevenue > 0)
                         <div class="border-t border-slate-700 mt-3 pt-3 flex justify-between">
                             <span class="text-[9px] font-black text-emerald-400 uppercase">CA Poussins</span>

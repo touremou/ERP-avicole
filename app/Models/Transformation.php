@@ -61,7 +61,7 @@ class Transformation extends Model
         'batch_number', 'product_source', 'transformation_type',
         'input_kg', 'output_kg', 'yield_percent',
         'production_date', 'expiry_date',
-        'operator_id', 'production_cost', 'source_unit_cost', 'status', 'notes',
+        'operator_id', 'cutting_session_id', 'production_cost', 'source_unit_cost', 'status', 'notes',
     ];
 
     protected $casts = [

@@ -67,7 +67,7 @@ class UtilityController extends Controller
 
         // Historique des ravitaillements (appoints) par citerne : tout relevé qui
         // a ajouté de l'eau (volume_added > 0), le plus récent d'abord.
-        $refills = WaterReading::whereIn('water_source_id', $sources->pluck('id'))
+        $refills = WaterReading::avecAnnules()->with('annulePar')->whereIn('water_source_id', $sources->pluck('id'))
             ->where('is_refill', true)
             ->orderByDesc('reading_date')->orderByDesc('id')
             ->get()->groupBy('water_source_id');

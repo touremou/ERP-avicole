@@ -56,6 +56,7 @@ class Incubation extends Model
         'egg_unit_cost'       => 'decimal:2',
         'overhead_cost'       => 'decimal:2',
         'fertile_eggs'        => 'integer',
+        'annule_le'           => 'datetime',
         'hatched_chicks'      => 'integer',
         'created_at'          => 'datetime',
         'updated_at'          => 'datetime',
@@ -280,5 +281,11 @@ class Incubation extends Model
         if ($compteurs !== []) {
             $this->update($compteurs);
         }
+    }
+
+    /** Auteur de la dernière annulation d'éclosion (AnnulerEclosion). */
+    public function annulePar(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'annule_par');
     }
 }

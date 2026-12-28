@@ -263,7 +263,7 @@ class SlaughterService
             // morceaux repartent avec le client, tracés en CutProduct).
             $engagedCost = 0.0; // coût matière total engagé (carcasse consommée)
             if (! $order->isFacon()) {
-                $sourceProductName = $this->carcassProductName($order->batch);
+                $sourceProductName = $this->carcassProductName($order);
 
                 // Coût /kg de LA CARCASSE DE CET ORDRE (coût matière vif /
                 // kg carcasse produits) — PAS le CMUP du stock, que les lots
@@ -280,7 +280,10 @@ class SlaughterService
 
                 $engagedCost = round($carcassCostPerKg * (float) $data['total_input_kg'], 2);
 
-                $this->removeFromFinishedStock($sourceProductName, 'entier_frais', (float) $data['total_input_kg']);
+                $session->update([
+                    'carcasse_sortie_kg' => $this->removeFromFinishedStock($sourceProductName, 'entier_frais', (float) $data['total_input_kg']),
+                    'carcasse_cout_kg'   => $carcassCostPerKg,
+                ]);
             }
 
             // ── RÉPARTITION DES COÛTS CONJOINTS ──
@@ -317,17 +320,7 @@ class SlaughterService
                 // RG-07 : jamais pour la façon (propriété du client).
                 // « dechet » : pesé (balance de masse) mais jamais mis en stock.
                 if (! $order->isFacon() && ! in_array($destination, ['transformation', 'dechet'], true)) {
-                    $storage = match ($destination) {
-                        'stock_congele' => 'congele',
-                        'vente_directe' => 'vitrine',
-                        default         => 'frais',
-                    };
-
-                    // Nom de stock ENRICHI : calibre + conditionnement distinguent
-                    // les UVC (« Cuisses · M · barquette » ≠ « Cuisses · L · vrac »).
-                    $stockName = $product['name']
-                        . ($calibre ? " · {$calibre}" : '')
-                        . ($packaging && $packaging !== 'vrac' ? ' · ' . ucfirst($packaging) : '');
+                    [$stockName, $storage] = self::articleDeDecoupe($product['name'], $calibre, $packaging, $destination);
 
                     $this->addToFinishedStock(
                         $stockName,
@@ -350,6 +343,7 @@ class SlaughterService
                     Transformation::create([
                         'batch_number'        => Transformation::generateBatchNumber(),
                         'slaughter_order_id'  => $order->id,
+                        'cutting_session_id'  => $session->id,
                         'product_source'      => $product['name'],
                         'transformation_type' => 'autre', // précisé à la pesée de sortie
                         'input_kg'            => (float) $product['kg'],
@@ -686,12 +680,12 @@ class SlaughterService
         return $order->coutMatiere($actualQty);
     }
 
-    private function carcassProductName(?Batch $batch): string
+    private function carcassProductName(SlaughterOrder $order): string
     {
-        // Source de la découpe = carcasse « brute » (à découper). On délègue à
-        // la nomenclature pour rester cohérent avec le nom d'article produit à
-        // l'exécution d'un ordre brut.
-        return ButcheryNomenclature::presentationProductName('brut', $batch?->species);
+        // La carcasse que CET abattage a produite. Le nom était toujours celui
+        // du « brut » : découper un PAC laissait son stock intact et retirait
+        // des kilos de brut à d'autres lots.
+        return ButcheryNomenclature::presentationProductName($order->result?->presentation ?? 'brut', $order->batch?->species);
     }
 
     /**
@@ -725,16 +719,137 @@ class SlaughterService
 
     /**
      * Retire du stock produits finis.
+     *
+     * @return float kilos réellement sortis (plafonnés à ce qui reste)
      */
-    private function removeFromFinishedStock(string $name, string $type, float $kg): void
+    private function removeFromFinishedStock(string $name, string $type, float $kg): float
     {
         $product = FinishedProduct::where('product_name', $name)
             ->where('product_type', $type)
+            ->lockForUpdate()
             ->first();
 
-        if ($product) {
-            $product->decrement('current_quantity_kg', min($kg, (float) $product->current_quantity_kg));
+        if (! $product) {
+            return 0.0;
         }
+
+        $sortie = min($kg, (float) $product->current_quantity_kg);
+        $product->decrement('current_quantity_kg', $sortie);
+
+        return $sortie;
+    }
+
+    /**
+     * Article et rayon où entre un morceau — les mêmes à l'entrée et à l'annulation.
+     *
+     * @return array{0:string,1:string}
+     */
+    private static function articleDeDecoupe(string $nom, ?string $calibre, ?string $conditionnement, ?string $destination): array
+    {
+        return [
+            $nom
+                . ($calibre ? " · {$calibre}" : '')
+                . ($conditionnement && $conditionnement !== 'vrac' ? ' · ' . ucfirst($conditionnement) : ''),
+            match ($destination) {
+                'stock_congele' => 'congele',
+                'vente_directe' => 'vitrine',
+                default         => 'frais',
+            },
+        ];
+    }
+
+    /**
+     * ANNULE UNE DÉCOUPE : les morceaux sortent, la carcasse revient à son coût.
+     * Refusé dès qu'un morceau est vendu, transféré ou transformé.
+     */
+    public function annulerDecoupe(CuttingSession $session, string $motif): CuttingSession
+    {
+        return DB::transaction(function () use ($session, $motif) {
+            $order   = SlaughterOrder::lockForUpdate()->findOrFail($session->slaughter_order_id);
+            $decoupe = CuttingSession::verrouillerPourAnnuler($session->id);
+
+            if ($order->isClosed()) {
+                throw new \DomainException(__('Le cycle :number est clôturé (checklist HACCP signée).', ['number' => $order->order_number]));
+            }
+
+            if (! $order->isFacon()) {
+                $this->annulerLesTransformations($decoupe);
+
+                foreach ($decoupe->products as $morceau) {
+                    if (! in_array($morceau->destination, ['transformation', 'dechet'], true)) {
+                        $this->retirerLeMorceau($morceau);
+                    }
+                }
+
+                // Découpes d'avant la colonne : l'entrée pesée, au coût porté par les morceaux.
+                $kg   = (float) ($decoupe->carcasse_sortie_kg ?? $decoupe->total_input_kg);
+                $cout = (float) ($decoupe->carcasse_cout_kg ?? ($decoupe->total_input_kg > 0
+                    ? $decoupe->products->sum(fn ($p) => (float) $p->quantity_kg * (float) $p->unit_cost) / (float) $decoupe->total_input_kg : 0));
+                if ($kg > 0) {
+                    // … et elles puisaient toujours dans le « brut », quelle que soit la carcasse.
+                    $article = $decoupe->carcasse_sortie_kg !== null
+                        ? $this->carcassProductName($order)
+                        : ButcheryNomenclature::presentationProductName('brut', $order->batch?->species);
+                    $this->addToFinishedStock($article, 'entier_frais', $kg, 0, 'frais', $cout);
+                }
+            }
+
+            $decoupe->marquerAnnule($motif);
+            $order->touch();   // sa carcasse restante, servie au terrain, remonte
+
+            return $decoupe;
+        });
+    }
+
+    private function retirerLeMorceau(CutProduct $morceau): void
+    {
+        [$nom, $rayon] = self::articleDeDecoupe($morceau->product_name, $morceau->calibre, $morceau->packaging, $morceau->destination);
+
+        $stock = FinishedProduct::where('product_name', $nom)->where('product_type', $morceau->product_type)
+            ->where('storage_location', $rayon)->lockForUpdate()->first();
+        $kg      = (float) $morceau->quantity_kg;
+        $enStock = (float) ($stock?->current_quantity_kg ?? 0);
+
+        if ($kg > $enStock + 0.001) {
+            throw new \DomainException(__('« :a » est déjà parti en partie : :r kg en stock pour :q kg découpés.', [
+                'a' => $nom, 'r' => round($enStock, 1), 'q' => round($kg, 1),
+            ]));
+        }
+        if (! $stock) {
+            return;
+        }
+
+        $reste = $enStock - $kg;
+        $stock->update([
+            'current_quantity_kg'     => $reste,
+            'current_quantity_pieces' => max(0, (int) $stock->current_quantity_pieces - (int) $morceau->quantity_pieces),
+            'unit_cost'               => $reste > 0.001
+                ? round(max(0, ($enStock * (float) $stock->unit_cost - $kg * (float) $morceau->unit_cost) / $reste), 2)
+                : $stock->unit_cost,
+        ]);
+    }
+
+    private function annulerLesTransformations(CuttingSession $decoupe): void
+    {
+        $envoyes = $decoupe->products->where('destination', 'transformation')->where('quantity_kg', '>', 0);
+        if ($envoyes->isEmpty()) {
+            return;
+        }
+
+        $lancees = Transformation::where('cutting_session_id', $decoupe->id)->lockForUpdate()->get();
+        // Découpes d'avant le lien : reconnues à l'ordre et à l'instant de création.
+        if ($lancees->isEmpty()) {
+            $lancees = Transformation::where('slaughter_order_id', $decoupe->slaughter_order_id)
+                ->whereIn('product_source', $envoyes->pluck('product_name'))
+                ->whereBetween('created_at', [$decoupe->created_at->copy()->subSeconds(5), $decoupe->created_at->copy()->addSeconds(5)])
+                ->lockForUpdate()->get();
+        }
+
+        if ($lancees->contains('status', 'termine')) {
+            throw new \DomainException(__('Une transformation issue de cette découpe est déjà terminée : elle ne s’annule plus.'));
+        }
+
+        $lancees->each->update(['status' => 'annule']);
     }
 
     /**
