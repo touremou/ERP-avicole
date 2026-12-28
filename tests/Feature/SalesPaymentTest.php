@@ -88,7 +88,7 @@ test('un encaissement met à jour le statut de paiement', function () {
     expect($sale->fresh()->payment_status)->toBe('solde');
 });
 
-test('un encaissement sur une vente d\'un client suspendu est refusé', function () {
+test('un encaissement sur une vente d\'un client suspendu est accepté', function () {
     $sale = Sale::create([
         'farm_id'        => $this->farm->id,
         'client_id'      => $this->client->id,
@@ -104,7 +104,8 @@ test('un encaissement sur une vente d\'un client suspendu est refusé', function
         'payment_status' => 'impaye',
     ]);
 
-    // Le client est suspendu après la vente : l'encaissement doit être bloqué.
+    // Décision de l'exploitation : suspendre empêche de lui VENDRE, pas de
+    // recouvrer ce qu'il doit (le bureau refusait son argent).
     $this->client->update(['status' => 'suspendu']);
 
     $this->actingAs($this->adminUser)
@@ -114,9 +115,9 @@ test('un encaissement sur une vente d\'un client suspendu est refusé', function
             'payment_date' => now()->toDateString(),
             'method'       => 'especes',
         ])
-        ->assertSessionHasErrors('sale_id');
+        ->assertSessionHasNoErrors();
 
-    expect(Payment::where('sale_id', $sale->id)->count())->toBe(0);
+    expect(Payment::where('sale_id', $sale->id)->count())->toBe(1);
 });
 
 test('un encaissement supérieur au reste dû est refusé', function () {

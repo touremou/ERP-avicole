@@ -588,7 +588,7 @@ class Batch extends Model
             return $reglee;
         }
 
-        if ($strainDays = \App\Models\ProductionNorm::cycleDaysFor($this->model_name)) {
+        if ($strainDays = $this->precalcul['cycle_souche'] ?? \App\Models\ProductionNorm::cycleDaysFor($this->model_name)) {
             return $strainDays;
         }
 
@@ -1085,6 +1085,10 @@ class Batch extends Model
 
     public function minLayingAgeDays(): int
     {
+        if (isset($this->precalcul['age_ponte'])) {
+            return $this->precalcul['age_ponte'];
+        }
+
         // Type de norme : on retombe sur « ponte » pour tout lot suivi en œufs
         // dont le type legacy ne serait pas explicitement ponte/repro.
         $type = strtolower((string) ($this->type ?? ''));
@@ -1397,9 +1401,8 @@ class Batch extends Model
     {
         // Mortalité troupeau (impacte l'effectif) + mortalité EN INFIRMERIE
         // (sujets déjà isolés : aucun impact effectif, mais bien des pertes).
-        return (int) ($this->qty_dead ?? 0)
-             + (int) $this->dailyChecks()->sum('mortality')
-             + (int) $this->dailyChecks()->sum('mortality_infirmary');
+        return (int) ($this->qty_dead ?? 0) + (int) ($this->precalcul['pertes_elevage']
+            ?? $this->dailyChecks()->sum('mortality') + $this->dailyChecks()->sum('mortality_infirmary'));
     }
 
     /**
@@ -2028,14 +2031,24 @@ class Batch extends Model
             // grossissement piscicole…) suivent la même règle que le poulet de
             // chair : des fractions de la durée du cycle. Ils affichaient tous
             // « Production », du premier au dernier jour.
-            $this->stadeDeCroissance($ageDays) !== null => $this->stadeDeCroissance($ageDays),
+            ($stade = $this->stadeDeCroissance()) !== null => $stade,
             default => 'Production',
         };
     }
 
-    /** Stade d'un secteur de croissance, d'après l'âge et la durée du cycle ; null hors secteur. */
-    private function stadeDeCroissance(int $ageDays): ?string
+    /**
+     * Stade d'un secteur de croissance ; null hors secteur.
+     *
+     * L'avancement se compte depuis le DÉBUT DU CYCLE (debutDuCycle), comme la
+     * date de fin : naissance pour la volaille et l'engraissement ovin, caprin,
+     * porcin, lapin ; ARRIVÉE pour les bovins et les poissons. Compté en âge, un
+     * taurillon de 18 mois s'affichait « Finition » le jour de son arrivée.
+     */
+    private function stadeDeCroissance(): ?string
     {
+        $debut = $this->debutDuCycle();
+        $ageDays = $debut ? max(1, (int) $debut->diffInDays(now()->startOfDay()) + 1) : 1;
+
         $fractions = self::FEED_GROWOUT_FRACTIONS[$this->feedSector()] ?? null;
         $cycle = $this->cycleDays();
         if ($fractions === null || $cycle <= 0) {
@@ -2055,7 +2068,9 @@ class Batch extends Model
     /** Famille de l'espèce du lot (volaille, petit_ruminant, lagomorphe…) — servie au terrain. */
     public function speciesFamily(): ?string
     {
-        return $this->species?->family;
+        // Un lot d'avant le multi-espèces n'a pas d'espèce : c'est du poulet
+        // (même repli que ButcheryNomenclature et typeDeProductionDuSlug).
+        return $this->species?->family ?? ($this->species_id ? null : 'volaille');
     }
 
     // ═══════════════════════════════════════════════
@@ -2093,34 +2108,72 @@ class Batch extends Model
      */
     public function alimentationNaturelle(): array
     {
-        $distributions = $this->rawFeedings()->reorder()->get(['fed_at', 'minutes_spent', 'labor_cost_gnf']);
-        $sorties = $this->grazingSessions()->reorder()->get(['left_at', 'duration_minutes', 'heads_out', 'heads_back', 'labor_cost_gnf']);
-
-        // toBase() : une collection Eloquent VIDE resterait Eloquent après map(),
-        // et sa fusion avec des dates (chaînes) échoue.
-        $jours = $distributions->toBase()->map(fn ($d) => $d->fed_at->toDateString())
-            ->merge($sorties->toBase()->map(fn ($g) => $g->left_at->toDateString()))
-            ->unique();
+        $cumul = $this->precalcul['naturel'] ?? self::cumulsAlimentationNaturelle([$this->id])[$this->id];
 
         $debut = $this->arrival_date ? \Carbon\Carbon::parse($this->arrival_date) : null;
         $fin = in_array($this->status, [self::STATUS_ACTIF, self::STATUS_SOLDE], true) ? now() : ($this->updated_at ?? now());
         $joursSuivis = $debut ? max(1, (int) $debut->copy()->startOfDay()->diffInDays($fin->copy()->startOfDay()) + 1) : 0;
 
-        $cout = (float) $distributions->sum('labor_cost_gnf') + (float) $sorties->sum('labor_cost_gnf');
+        $cout = $cumul['cout'];
         $tetes = (int) ($this->current_quantity ?: $this->initial_quantity);
 
         return [
-            'distributions'        => $distributions->count(),
-            'minutes_distribution' => (int) $distributions->sum('minutes_spent'),
-            'sorties'              => $sorties->count(),
-            'heures_paturage'      => round($sorties->sum('duration_minutes') / 60, 1),
-            'jours_naturels'       => $jours->count(),
+            'distributions'        => $cumul['distributions'],
+            'minutes_distribution' => $cumul['minutes'],
+            'sorties'              => $cumul['sorties'],
+            'heures_paturage'      => round($cumul['duree'] / 60, 1),
+            'jours_naturels'       => $cumul['jours'],
             'jours_suivis'         => $joursSuivis,
-            'part_jours'           => $joursSuivis > 0 ? round(min(100, $jours->count() / $joursSuivis * 100), 1) : null,
-            'manquants'            => (int) $sorties->sum(fn ($g) => max(0, $g->heads_out - $g->heads_back)),
+            'part_jours'           => $joursSuivis > 0 ? round(min(100, $cumul['jours'] / $joursSuivis * 100), 1) : null,
+            'manquants'            => $cumul['manquants'],
             'cout_main_oeuvre'     => round($cout, 0),
             'cout_par_tete'        => $tetes > 0 ? round($cout / $tetes, 0) : null,
         ];
+    }
+
+    /**
+     * Cumuls d'alimentation naturelle de plusieurs lots, additionnés EN BASE :
+     * un troupeau nourri deux fois par jour pendant un an fait sept cents
+     * lignes, qu'il ne faut pas charger à chaque synchronisation.
+     *
+     * @param  array<int, int>  $lots
+     * @return array<int, array{distributions:int, minutes:int, sorties:int, duree:int, manquants:int, cout:float, jours:int}>
+     */
+    public static function cumulsAlimentationNaturelle(array $lots): array
+    {
+        if ($lots === []) {
+            return [];
+        }
+
+        $brut = \App\Models\RawFeeding::withoutGlobalScopes()->whereIn('batch_id', $lots)->groupBy('batch_id')
+            ->selectRaw('batch_id, COUNT(*) AS n, SUM(minutes_spent) AS minutes, SUM(labor_cost_gnf) AS cout')
+            ->get()->keyBy('batch_id');
+        $dehors = \App\Models\GrazingSession::withoutGlobalScopes()->whereIn('batch_id', $lots)->groupBy('batch_id')
+            ->selectRaw('batch_id, COUNT(*) AS n, SUM(duration_minutes) AS duree, SUM(heads_out - heads_back) AS non_rentrees, SUM(labor_cost_gnf) AS cout')
+            ->get()->keyBy('batch_id');
+
+        // Un jour compte UNE fois, qu'on ait apporté l'herbe, sorti le troupeau
+        // ou les deux : UNION (sans ALL) dédoublonne le couple (lot, jour).
+        $jours = \Illuminate\Support\Facades\DB::query()->fromSub(
+            \Illuminate\Support\Facades\DB::table('raw_feedings')->whereIn('batch_id', $lots)->selectRaw('batch_id, DATE(fed_at) AS jour')
+                ->union(\Illuminate\Support\Facades\DB::table('grazing_sessions')->whereIn('batch_id', $lots)->selectRaw('batch_id, DATE(left_at) AS jour')),
+            'jours_naturels',
+        )->groupBy('batch_id')->selectRaw('batch_id, COUNT(*) AS n')->pluck('n', 'batch_id');
+
+        $cumuls = [];
+        foreach ($lots as $id) {
+            $cumuls[$id] = [
+                'distributions' => (int) ($brut[$id]->n ?? 0),
+                'minutes'       => (int) ($brut[$id]->minutes ?? 0),
+                'sorties'       => (int) ($dehors[$id]->n ?? 0),
+                'duree'         => (int) ($dehors[$id]->duree ?? 0),
+                'manquants'     => (int) ($dehors[$id]->non_rentrees ?? 0),
+                'cout'          => (float) ($brut[$id]->cout ?? 0) + (float) ($dehors[$id]->cout ?? 0),
+                'jours'         => (int) ($jours[$id] ?? 0),
+            ];
+        }
+
+        return $cumuls;
     }
 
     /**
@@ -2139,6 +2192,79 @@ class Batch extends Model
             'distributions' => $this->rawFeedings()->whereDate('fed_at', $date)->get(),
             'sorties'       => $this->grazingSessions()->whereDate('left_at', $date)->with('plot:id,name')->get(),
         ];
+    }
+
+    /**
+     * Valeurs calculées EN GROUPE pour une liste de lots (prechargerPourLeTerrain).
+     * Vide hors synchronisation : chaque règle se calcule alors comme avant.
+     *
+     * @var array<string, mixed>
+     */
+    public array $precalcul = [];
+
+    /**
+     * Les attributs dérivés du terrain, calculés pour TOUS les lots d'un coup.
+     *
+     * Un lot actif redescend à chaque synchronisation de chaque téléphone ; ses
+     * attributs dérivés coûtaient environ six requêtes PAR LOT. Le nombre de
+     * requêtes ne dépend plus du nombre de lots. Les règles restent où elles
+     * sont (cycleDays, total_mortality, minLayingAgeDays, alimentationNaturelle) :
+     * seules leurs lectures sont groupées.
+     */
+    public static function prechargerPourLeTerrain(\Illuminate\Support\Collection $lots): void
+    {
+        if ($lots->isEmpty()) {
+            return;
+        }
+
+        $pertes = DailyCheck::whereIn('batch_id', $lots->pluck('id'))
+            ->groupBy('batch_id')
+            ->selectRaw('batch_id, COALESCE(SUM(mortality), 0) + COALESCE(SUM(mortality_infirmary), 0) AS morts')
+            ->pluck('morts', 'batch_id');
+
+        $souches = $lots->pluck('model_name')->filter()->unique();
+        $cycles = $souches->isEmpty() ? collect() : \App\Models\ProductionNorm::whereIn('model_name', $souches)
+            ->whereNotNull('cycle_days')->orderByDesc('id')->get(['model_name', 'cycle_days'])
+            // MySQL compare sans la casse, un tableau PHP non.
+            ->mapWithKeys(fn ($n) => [mb_strtolower($n->model_name) => $n->cycle_days]);
+
+        $naturels = self::cumulsAlimentationNaturelle(
+            $lots->filter(fn (self $l) => $l->accepteAlimentationBrute() || $l->acceptePaturage())->pluck('id')->all(),
+        );
+
+        $agesDePonte = [];
+        foreach ($lots as $lot) {
+            $lot->precalcul = [
+                'pertes_elevage' => (int) ($pertes[$lot->id] ?? 0),
+                'cycle_souche'   => (int) ($cycles[mb_strtolower((string) $lot->model_name)] ?? 0),
+                'naturel'        => $naturels[$lot->id] ?? null,
+            ];
+            if ($lot->tracksEggs()) {
+                // Le seuil ne dépend que du type, de la souche et de l'espèce.
+                $cle = implode('|', [$lot->type, $lot->model_name, $lot->species_id]);
+                $lot->precalcul['age_ponte'] = $agesDePonte[$cle] ??= $lot->minLayingAgeDays();
+            }
+        }
+    }
+
+    /**
+     * Les blocages sanitaires d'une LISTE de lots (vente, expédition, abattages
+     * planifiés) : on ne lit que les lots qui ont une quarantaine ou un délai
+     * déclaré, au lieu de deux requêtes pour chacun.
+     */
+    public static function prechargerBlocages(\Illuminate\Support\Collection $lots): void
+    {
+        $ids = $lots->pluck('id');
+        $aExaminer = HealthIncident::whereIn('batch_id', $ids)->where('is_quarantined', true)
+            ->where('status', '!=', HealthIncident::STATUS_RESOLVED)->distinct()->pluck('batch_id')
+            ->merge(HealthCheck::whereIn('batch_id', $ids)->where('withdrawal_days', '>', 0)
+                // Le plus long délai réglementaire tient en moins d'un an.
+                ->where('intervention_date', '>=', now()->subYear())->distinct()->pluck('batch_id'))
+            ->flip();
+
+        foreach ($lots as $lot) {
+            $lot->precalcul['blocage_sanitaire'] = $aExaminer->has($lot->id) ? $lot->blocageSanitaire() : null;
+        }
     }
 
     /** Résumé servi au terrain (fiche du lot) — sans montant : le terrain ne voit pas l'argent. */
@@ -2594,6 +2720,10 @@ class Batch extends Model
      */
     public function blocageSanitaire(): ?string
     {
+        if (array_key_exists('blocage_sanitaire', $this->precalcul)) {
+            return $this->precalcul['blocage_sanitaire'];
+        }
+
         if ($this->activeQuarantine()) {
             return __('Lot :code en quarantaine sanitaire.', ['code' => $this->code]);
         }

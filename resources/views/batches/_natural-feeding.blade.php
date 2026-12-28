@@ -18,8 +18,13 @@
     $rawFeedings = $batch->rawFeedings()->with(['employee:id,first_name,last_name', 'user:id,name', 'plot:id,name'])->limit(30)->get();
     $sortiesPaturage = $batch->grazingSessions()->with(['employee:id,first_name,last_name', 'user:id,name', 'plot:id,name'])->limit(30)->get();
     $afficher = $brutPossible || $paturagePossible || $rawFeedings->isNotEmpty() || $sortiesPaturage->isNotEmpty();
-    $saisiePossible = $batch->isActive() && \Illuminate\Support\Facades\Gate::allows('elevage.C');
+    // Ouvert aux coûts (actif ou soldé) : la règle des deux actions.
+    $saisiePossible = $batch->accepteImputation() && \Illuminate\Support\Facades\Gate::allows('elevage.C');
     $bilanNaturel = $afficher ? $batch->alimentationNaturelle() : null;
+    $suppressionPossible = $batch->accepteImputation() && \Illuminate\Support\Facades\Gate::allows('elevage.M');
+    // Qui a TRAVAILLÉ : au bureau, on recopie souvent le cahier d'un autre.
+    $ouvriers = $saisiePossible ? \App\Models\Employee::assignableInCurrentFarm()->orderBy('first_name')->get(['id', 'first_name', 'last_name']) : collect();
+    $monEmploye = auth()->user()?->employee?->id;
     $parcelles = $saisiePossible ? \App\Models\Plot::orderBy('name')->get(['id', 'name']) : collect();
 @endphp
 
@@ -68,6 +73,8 @@
         <x-collapsible-form :title="__('Nourrir (brut)')" icon="fa-leaf" :hint="__('herbe · fanes · temps passé')" :open="$errors->hasAny(['resource', 'minutes_spent', 'fed_at'])">
             <form method="POST" action="{{ route('batches.raw_feedings.store', $batch) }}" class="space-y-3">
                 @csrf
+                {{-- Double clic = une seule saisie (actions idempotentes par uuid). --}}
+                <input type="hidden" name="uuid" value="{{ \Illuminate\Support\Str::uuid() }}">
                 <input type="datetime-local" name="fed_at" required value="{{ old('fed_at', now()->format('Y-m-d\TH:i')) }}" max="{{ now()->format('Y-m-d\TH:i') }}" class="w-full bg-slate-50 border-none rounded-2xl p-3 text-xs font-bold">
                 <input type="text" name="resource" required maxlength="120" list="ressources-brutes" value="{{ old('resource') }}" placeholder="{{ __('Herbe locale') }}" class="w-full bg-slate-50 border-none rounded-2xl p-3 text-xs font-bold">
                 <datalist id="ressources-brutes">@foreach(\App\Models\RawFeeding::RESSOURCES_COURANTES as $r)<option value="{{ __($r) }}">@endforeach</datalist>
@@ -78,26 +85,38 @@
                     </select>
                 </div>
                 <input type="number" name="minutes_spent" required min="1" max="720" value="{{ old('minutes_spent') }}" placeholder="{{ __('Temps passé (minutes)') }}" class="w-full bg-slate-50 border-none rounded-2xl p-3 text-xs font-bold">
+                @if($ouvriers->isNotEmpty())
+                <label class="block text-[9px] font-black uppercase text-slate-400">{{ __('Fait par') }}
+                    <select name="employee_id" class="w-full bg-slate-50 border-none rounded-2xl p-3 text-xs font-bold">
+                        <option value="">{{ __('— Moi —') }}</option>
+                        @foreach($ouvriers as $o)<option value="{{ $o->id }}" @selected(old('employee_id', $monEmploye) == $o->id)>{{ $o->first_name }} {{ $o->last_name }}</option>@endforeach
+                    </select>
+                </label>
+                @endif
                 @if($parcelles->isNotEmpty())
                 <select name="plot_id" class="w-full bg-slate-50 border-none rounded-2xl p-3 text-xs font-bold">
                     <option value="">{{ __('— Coupé hors parcelle —') }}</option>
                     @foreach($parcelles as $p)<option value="{{ $p->id }}" @selected(old('plot_id') == $p->id)>{{ $p->name }}</option>@endforeach
                 </select>
                 @endif
-                @error('batch_id')<p class="text-rose-600 text-[10px] font-bold">{{ $message }}</p>@enderror
+                @foreach(['batch_id', 'fed_at', 'employee_id'] as $champ)
+                    @error($champ)<p class="text-rose-600 text-[10px] font-bold">{{ $message }}</p>@enderror
+                @endforeach
                 <button type="submit" class="w-full bg-emerald-600 text-white rounded-2xl p-3 text-[10px] font-black uppercase tracking-widest border-none cursor-pointer">{{ __('Enregistrer la distribution') }}</button>
             </form>
         </x-collapsible-form>
         @endif
 
         @if($paturagePossible)
-        <x-collapsible-form :title="__('Sortie au pâturage')" icon="fa-sun" :hint="__('gardé ou en autonomie · têtes au retour')" :open="$errors->hasAny(['left_time', 'returned_time', 'heads_out', 'heads_back', 'returned_at'])">
+        <x-collapsible-form :title="__('Sortie au pâturage')" icon="fa-sun" :hint="__('gardé ou en autonomie · têtes au retour')" :open="$errors->hasAny(['left_time', 'returned_time', 'heads_out', 'heads_back', 'returned_at', 'left_at'])">
             <form method="POST" action="{{ route('batches.grazings.store', $batch) }}" class="space-y-3" x-data="{ mode: {{ \Illuminate\Support\Js::from(old('mode', 'autonomie')) }} }">
                 @csrf
+                {{-- Double clic = une seule saisie (actions idempotentes par uuid). --}}
+                <input type="hidden" name="uuid" value="{{ \Illuminate\Support\Str::uuid() }}">
                 <input type="date" name="grazed_on" required value="{{ old('grazed_on', today()->toDateString()) }}" max="{{ today()->toDateString() }}" class="w-full bg-slate-50 border-none rounded-2xl p-3 text-xs font-bold">
                 <div class="flex gap-2">
                     <label class="flex-1 text-[9px] font-black uppercase text-slate-400">{{ __('Départ') }}<input type="time" name="left_time" required value="{{ old('left_time', '08:00') }}" class="w-full bg-slate-50 border-none rounded-2xl p-3 text-xs font-bold"></label>
-                    <label class="flex-1 text-[9px] font-black uppercase text-slate-400">{{ __('Retour') }}<input type="time" name="returned_time" required value="{{ old('returned_time', '17:00') }}" class="w-full bg-slate-50 border-none rounded-2xl p-3 text-xs font-bold"></label>
+                    <label class="flex-1 text-[9px] font-black uppercase text-slate-400">{{ __('Retour') }}<input type="time" name="returned_time" required value="{{ old('returned_time', now()->format('H:i')) }}" class="w-full bg-slate-50 border-none rounded-2xl p-3 text-xs font-bold"></label>
                 </div>
                 <div class="flex gap-2">
                     @foreach(\App\Models\GrazingSession::MODES as $code => $libelle)
@@ -114,6 +133,14 @@
                     <label class="flex-1 text-[9px] font-black uppercase text-slate-400">{{ __('Têtes sorties') }}<input type="number" name="heads_out" required min="1" max="{{ $batch->current_quantity }}" value="{{ old('heads_out', $batch->current_quantity) }}" class="w-full bg-slate-50 border-none rounded-2xl p-3 text-xs font-bold"></label>
                     <label class="flex-1 text-[9px] font-black uppercase text-slate-400">{{ __('Têtes rentrées') }}<input type="number" name="heads_back" required min="0" value="{{ old('heads_back', $batch->current_quantity) }}" class="w-full bg-slate-50 border-none rounded-2xl p-3 text-xs font-bold"></label>
                 </div>
+                @if($ouvriers->isNotEmpty())
+                <label class="block text-[9px] font-black uppercase text-slate-400">{{ __('Fait par') }}
+                    <select name="employee_id" class="w-full bg-slate-50 border-none rounded-2xl p-3 text-xs font-bold">
+                        <option value="">{{ __('— Moi —') }}</option>
+                        @foreach($ouvriers as $o)<option value="{{ $o->id }}" @selected(old('employee_id', $monEmploye) == $o->id)>{{ $o->first_name }} {{ $o->last_name }}</option>@endforeach
+                    </select>
+                </label>
+                @endif
                 @if($parcelles->isNotEmpty())
                 <select name="plot_id" class="w-full bg-slate-50 border-none rounded-2xl p-3 text-xs font-bold">
                     <option value="">{{ __('— Hors parcelle de la ferme —') }}</option>
@@ -121,7 +148,7 @@
                 </select>
                 @endif
                 <input type="text" name="zone" maxlength="120" value="{{ old('zone') }}" placeholder="{{ __('Zone (ex. jachère nord, bord du marigot)') }}" class="w-full bg-slate-50 border-none rounded-2xl p-3 text-xs font-bold">
-                @foreach(['batch_id', 'returned_at', 'heads_out', 'heads_back'] as $champ)
+                @foreach(['batch_id', 'employee_id', 'left_at', 'returned_at', 'heads_out', 'heads_back'] as $champ)
                     @error($champ)<p class="text-rose-600 text-[10px] font-bold">{{ $message }}</p>@enderror
                 @endforeach
                 <button type="submit" class="w-full bg-lime-600 text-white rounded-2xl p-3 text-[10px] font-black uppercase tracking-widest border-none cursor-pointer">{{ __('Enregistrer la sortie') }}</button>
@@ -140,6 +167,7 @@
             <th class="px-3 py-3 text-right">{{ __('Durée') }}</th><th class="px-3 py-3">{{ __('Mode') }}</th>
             <th class="px-3 py-3 text-right">{{ __('Têtes') }}</th><th class="px-3 py-3">{{ __('Par') }}</th>
             @can('finances.voir')<th class="px-8 py-3 text-right">{{ __('Coût') }}</th>@endcan
+            @if($suppressionPossible)<th class="px-3 py-3"></th>@endif
         </tr></thead>
         <tbody class="divide-y divide-slate-50">
             @foreach($sortiesPaturage as $g)
@@ -156,6 +184,14 @@
                     {{ (float) $g->labor_cost_gnf > 0 ? number_format($g->labor_cost_gnf, 0, ',', ' ') . ' ' . currency() : '—' }}
                 </td>
                 @endcan
+                @if($suppressionPossible)
+                <td class="px-3 py-3 text-right">
+                    <form method="POST" action="{{ route('batches.grazings.destroy', [$batch, $g]) }}" onsubmit="return confirm(@js(__('Supprimer cette saisie et le coût imputé au lot ?')))">
+                        @csrf @method('DELETE')
+                        <button type="submit" title="{{ __('Supprimer') }}" class="bg-transparent border-none text-slate-300 hover:text-rose-600 cursor-pointer"><i class="fa-solid fa-trash-can"></i></button>
+                    </form>
+                </td>
+                @endif
             </tr>
             @endforeach
         </tbody>
@@ -171,6 +207,7 @@
             <th class="px-3 py-3 text-right">{{ __('Quantité') }}</th><th class="px-3 py-3 text-right">{{ __('Temps') }}</th>
             <th class="px-3 py-3">{{ __('Par') }}</th>
             @can('finances.voir')<th class="px-8 py-3 text-right">{{ __('Coût') }}</th>@endcan
+            @if($suppressionPossible)<th class="px-3 py-3"></th>@endif
         </tr></thead>
         <tbody class="divide-y divide-slate-50">
             @foreach($rawFeedings as $rf)
@@ -186,6 +223,14 @@
                     {{ (float) $rf->labor_cost_gnf > 0 ? number_format($rf->labor_cost_gnf, 0, ',', ' ') . ' ' . currency() : '—' }}
                 </td>
                 @endcan
+                @if($suppressionPossible)
+                <td class="px-3 py-3 text-right">
+                    <form method="POST" action="{{ route('batches.raw_feedings.destroy', [$batch, $rf]) }}" onsubmit="return confirm(@js(__('Supprimer cette saisie et le coût imputé au lot ?')))">
+                        @csrf @method('DELETE')
+                        <button type="submit" title="{{ __('Supprimer') }}" class="bg-transparent border-none text-slate-300 hover:text-rose-600 cursor-pointer"><i class="fa-solid fa-trash-can"></i></button>
+                    </form>
+                </td>
+                @endif
             </tr>
             @endforeach
         </tbody>

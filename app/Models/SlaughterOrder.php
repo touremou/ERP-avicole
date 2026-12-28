@@ -62,29 +62,37 @@ class SlaughterOrder extends Model
     public function batch(): BelongsTo { return $this->belongsTo(Batch::class)->withTrashed(); }
 
     /**
-     * Morceaux de découpe proposés pour cet ordre — ceux de l'ESPÈCE du lot
-     * (ButcheryNomenclature::effectiveCutsForSpecies, comme l'écran du bureau).
-     * Servis au terrain, qui n'a pas la nomenclature.
-     *
-     * @return array<int, array{code: string, label: string, destination: string, default: bool}>
-     */
-    /**
      * Pourquoi cet ordre ne peut pas s'exécuter AUJOURD'HUI — ou null. Mêmes
      * gardes que SlaughterService::execute (lot actif, quarantaine, délai
      * d'attente), servies au terrain : la liste « Abattages à exécuter »
      * proposait un ordre que le serveur refusait, et l'exécution partait au
-     * bac « À corriger ».
+     * bac « À corriger ». Un ordre qui n'est plus « planifié » n'a rien à
+     * exécuter : la question ne se pose pas.
      */
     public function blocage(): ?string
     {
         $lot = $this->batch;
-        if (! $lot) {
+        if (! $lot || $this->status !== 'planifie') {
             return null;
         }
         if ($lot->status !== 'Actif') {
             return __('Lot :code plus actif (:statut).', ['code' => $lot->code, 'statut' => __($lot->status)]);
         }
         return $lot->blocageSanitaire();
+    }
+
+    /**
+     * Jusqu'à quand court le délai d'attente qui bloque cet ordre — ou null si
+     * le blocage ne se lève pas tout seul (quarantaine, lot inactif). Le
+     * téléphone hors ligne sait ainsi qu'un blocage reçu hier est échu.
+     */
+    public function blocageJusquau(): ?string
+    {
+        if ($this->blocage() === null || $this->batch->status !== 'Actif' || $this->batch->activeQuarantine()) {
+            return null;
+        }
+
+        return $this->batch->activeWithdrawal()?->withdrawal_until?->toDateString();
     }
 
     /**
@@ -97,7 +105,39 @@ class SlaughterOrder extends Model
     {
         $carcasse = (float) ($this->result?->total_carcass_weight_kg ?? 0);
 
-        return round(max(0, $carcasse - (float) $this->cuttingSessions()->sum('total_input_kg')), 2);
+        return round(max(0, $carcasse - (float) ($this->precalcul['decoupe_kg']
+            ?? $this->cuttingSessions()->sum('total_input_kg'))), 2);
+    }
+
+    /**
+     * Valeurs calculées EN GROUPE pour une liste d'ordres (prechargerPourLeTerrain).
+     *
+     * @var array<string, mixed>
+     */
+    public array $precalcul = [];
+
+    /**
+     * Poids déjà découpé et morceaux par famille, lus une fois pour toute la
+     * liste (la synchronisation faisait plusieurs requêtes par ordre).
+     */
+    public static function prechargerPourLeTerrain(\Illuminate\Support\Collection $ordres): void
+    {
+        $decoupe = CuttingSession::whereIn('slaughter_order_id', $ordres->pluck('id'))
+            ->groupBy('slaughter_order_id')
+            ->selectRaw('slaughter_order_id, SUM(total_input_kg) AS kg')
+            ->pluck('kg', 'slaughter_order_id');
+
+        Batch::prechargerBlocages($ordres->where('status', 'planifie')->pluck('batch')->filter()->unique('id'));
+
+        $morceaux = [];
+        foreach ($ordres as $ordre) {
+            $famille = \App\Services\ButcheryNomenclature::familyFor($ordre->batch?->species);
+            $morceaux[$famille] ??= $ordre->cuts;
+            $ordre->precalcul = [
+                'decoupe_kg' => (float) ($decoupe[$ordre->id] ?? 0),
+                'morceaux'   => $morceaux[$famille],
+            ];
+        }
     }
 
     /** Gammes de sortie de l'espèce, avec leur bande de rendement (terrain). */
@@ -112,9 +152,16 @@ class SlaughterOrder extends Model
         return array_keys(\App\Services\ButcheryNomenclature::byproductTypesFor($this->batch?->species));
     }
 
+    /**
+     * Morceaux de découpe proposés pour cet ordre — ceux de l'ESPÈCE du lot
+     * (ButcheryNomenclature::effectiveCutsForSpecies, comme l'écran du bureau).
+     * Servis au terrain, qui n'a pas la nomenclature.
+     *
+     * @return array<int, array{code: string, label: string, destination: string, default: bool}>
+     */
     public function getCutsAttribute(): array
     {
-        return collect(\App\Services\ButcheryNomenclature::effectiveCutsForSpecies($this->batch?->species))
+        return $this->precalcul['morceaux'] ?? collect(\App\Services\ButcheryNomenclature::effectiveCutsForSpecies($this->batch?->species))
             ->map(fn ($c) => [
                 'code' => $c['code'], 'label' => $c['label'],
                 'destination' => $c['destination'], 'default' => (bool) ($c['default'] ?? false),

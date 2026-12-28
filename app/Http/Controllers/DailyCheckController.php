@@ -60,12 +60,18 @@ class DailyCheckController extends Controller
 
         $batch = Batch::with(['building', 'protocol.steps'])->findOrFail($batchId);
 
-        // Déjà pointé aujourd'hui : on rectifie la fiche du jour (édition) au
-        // lieu d'en ouvrir une seconde, refusée à l'envoi — comme la traite.
-        $duJour = \App\Models\DailyCheck::where('batch_id', $batch->id)->whereDate('check_date', today())->first();
-        if ($duJour && Gate::allows('elevage.M')) {
-            return redirect()->route('daily-checks.edit', $duJour)
-                ->with('info', __('Ce lot est déjà pointé aujourd’hui : corrigez la fiche du jour.'));
+        // Le jour à pointer : aujourd'hui, ou un jour oublié (?date=…).
+        $jour = rescue(fn () => \Carbon\Carbon::parse($request->query('date', 'today'))->startOfDay(), today(), false);
+        $jour = $jour->gt(today()) ? today() : $jour;
+
+        // Déjà pointé CE JOUR-LÀ : on rectifie sa fiche (édition) au lieu d'en
+        // ouvrir une seconde, refusée à l'envoi — comme la traite. Le jour
+        // manqué le plus récent reste proposé : une première version renvoyait
+        // toujours à la fiche du jour, et la veille ne se rattrapait plus.
+        $dejaPointe = \App\Models\DailyCheck::where('batch_id', $batch->id)->whereDate('check_date', $jour)->first();
+        if ($dejaPointe && Gate::allows('elevage.M')) {
+            return redirect()->route('daily-checks.edit', $dejaPointe)
+                ->with('info', __('Ce lot est déjà pointé le :date : corrigez cette fiche.', ['date' => $jour->format('d/m/Y')]));
         }
 
         // Préparation des phases aliment et stocks disponibles, selon le
@@ -119,7 +125,7 @@ class DailyCheckController extends Controller
         // (ces sujets sont hors effectif sain — cheptel réel = effectif + solde).
         $infirmaryCount = $batch->infirmary_count;
 
-        return view('daily-checks.create', compact('batch', 'stockData', 'phases', 'weather', 'suggestedFeed', 'suggestedWater', 'iotTemp', 'infirmaryCount'));
+        return view('daily-checks.create', compact('jour', 'batch', 'stockData', 'phases', 'weather', 'suggestedFeed', 'suggestedWater', 'iotTemp', 'infirmaryCount'));
     }
 
     /**
@@ -538,8 +544,12 @@ class DailyCheckController extends Controller
     /**
      * Helper : stock disponible en KG pour un type d'aliment.
      */
-    private function getAvailableStockInKg(string $feedType): float
+    private function getAvailableStockInKg(?string $feedType): float
     {
+        if (blank($feedType)) {
+            return 0;   // aucun aliment consommé : rien à prélever
+        }
+
         // 1. Recherche stricte
         $stock = Stock::where('feed_type', trim($feedType))
             ->where('category', Stock::CAT_CONSO)

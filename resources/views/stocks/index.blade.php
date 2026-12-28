@@ -2,6 +2,11 @@
     <x-slot name="header">
         <x-page-header :title="__('Inventaire Global')" :subtitle="__('Gestion des stocks multi-catégories')" icon="fa-boxes-stacked" accent="orange">
             <x-slot name="actions">
+                @can('aliment.receptionner')
+                <a href="{{ route('feed-purchases.create') }}" class="bg-orange-500 text-white px-5 py-3 rounded-2xl font-black text-[9px] uppercase tracking-widest hover:bg-orange-600 transition-all no-underline flex items-center gap-2">
+                    <i class="fa-solid fa-truck-ramp-box"></i> {{ __("Réception d'aliment") }}
+                </a>
+                @endcan
                 @can('logistique.M')
                 <a href="{{ route('stocks.export', ['category' => $category]) }}" class="bg-white border border-slate-200 px-5 py-3 rounded-2xl font-black text-[9px] uppercase tracking-widest text-slate-600 hover:bg-slate-50 transition-all no-underline flex items-center gap-2">
                     <i class="fa-solid fa-file-excel text-emerald-500"></i> {{ __("Export") }}

@@ -39,6 +39,9 @@ uses(TestCase::class, RefreshDatabase::class, AviSmartTestHelper::class);
  */
 
 beforeEach(function () {
+    // Les sorties de ces tests vont de 8 h à 16 h 30 : on se place le soir.
+    // Sans cela, ils échouaient lancés le matin (retour « dans le futur »).
+    $this->travelTo(now()->setTime(18, 0));
     $this->setUpRbac();
     $this->setUpBaseData();
     ProfilsMetier::installer();
@@ -120,7 +123,10 @@ test('une sortie en autonomie impute le temps de sortir et ramener ; gardée, to
         ->and($autonomie->herder_minutes)->toBe(30)
         ->and((float) $autonomie->labor_cost_gnf)->toEqualWithDelta(1000, 0.01);
 
-    expect(operationDuBerger($this, 'grazing.create', sortieDuJour(['mode' => 'garde']) + ['batch_id' => $this->moutons->id])['status'])->toBe('success');
+    expect(operationDuBerger($this, 'grazing.create', sortieDuJour(['mode' => 'garde',
+        // La veille : le même troupeau ne sort pas deux fois à la même heure.
+        'left_at' => today()->subDay()->setTime(8, 0)->toIso8601String(),
+        'returned_at' => today()->subDay()->setTime(14, 0)->toIso8601String()]) + ['batch_id' => $this->moutons->id])['status'])->toBe('success');
     $gardee = GrazingSession::latest('id')->first();
     expect($gardee->herder_minutes)->toBe(360)
         ->and((float) $gardee->labor_cost_gnf)->toEqualWithDelta(12000, 0.01)
@@ -227,4 +233,67 @@ test('une recette ne se propose que pour la culture qu’elle transforme', funct
         ->and($gari->convientA('Maïs'))->toBeFalse()
         ->and($huile->convientA('Palmier à huile'))->toBeTrue()
         ->and($libre->convientA('Maïs'))->toBeTrue();
+});
+
+// ── 5. FIABILITÉ : dates, doublons, taux de l'ouvrier, correction ────────
+
+test('une sortie d’avant la vente du troupeau est reçue ; hors de la vie du lot, refusée', function () {
+    // Lundi 20 têtes dehors, mardi 15 vendues, le téléphone synchronise mercredi.
+    $this->moutons->update(['current_quantity' => 5]);
+    $avantHier = ['left_at' => today()->subDays(2)->setTime(8, 0)->toIso8601String(), 'returned_at' => today()->subDays(2)->setTime(12, 0)->toIso8601String()];
+    expect(operationDuBerger($this, 'grazing.create', sortieDuJour($avantHier) + ['batch_id' => $this->moutons->id])['status'])->toBe('success');
+
+    $avantArrivee = ['left_at' => today()->subDays(30)->setTime(8, 0)->toIso8601String(), 'returned_at' => today()->subDays(30)->setTime(12, 0)->toIso8601String()];
+    expect(operationDuBerger($this, 'grazing.create', sortieDuJour($avantArrivee) + ['batch_id' => $this->moutons->id])['status'])->not->toBe('success')
+        ->and(operationDuBerger($this, 'raw_feeding.create', ['batch_id' => $this->moutons->id, 'resource' => 'Herbe', 'minutes_spent' => 10,
+            'fed_at' => today()->subDays(30)->toIso8601String()])['status'])->not->toBe('success')
+        ->and(GrazingSession::count())->toBe(1);
+});
+
+test('le même troupeau n’est pas compté deux fois dehors, sauf sorti en deux groupes', function () {
+    $sortir = fn (array $c) => operationDuBerger($this, 'grazing.create', sortieDuJour($c) + ['batch_id' => $this->moutons->id])['status'];
+
+    expect($sortir(['heads_out' => 12, 'heads_back' => 12]))->toBe('success')
+        ->and($sortir(['heads_out' => 8, 'heads_back' => 8]))->toBe('success')      // second groupe
+        ->and($sortir(['heads_out' => 8, 'heads_back' => 8]))->not->toBe('success'); // 28 têtes sur 20
+});
+
+test('au bureau : le temps est au taux de l’ouvrier, pas de celui qui recopie ; un double clic ne compte qu’une fois', function () {
+    $berger = $this->berger->employee;
+    $formulaire = ['uuid' => (string) Str::uuid(), 'employee_id' => $berger->id, 'grazed_on' => today()->toDateString(),
+        'left_time' => '08:00', 'returned_time' => '10:00', 'mode' => 'garde', 'heads_out' => 20, 'heads_back' => 20];
+
+    foreach ([1, 2] as $clic) {
+        $this->actingAs($this->adminUser)->post(route('batches.grazings.store', $this->moutons), $formulaire)->assertSessionHasNoErrors();
+    }
+    expect(GrazingSession::sole())->employee_id->toBe($berger->id)
+        ->and((float) GrazingSession::sole()->labor_cost_gnf)->toEqualWithDelta(4000, 0.01)   // 2 h × 2 000
+        ->and(BatchCostAllocation::sole()->label)->toContain('Alpha Barry');
+
+    // Une sortie dont le retour n'a pas eu lieu (il est 18 h) ne s'enregistre pas.
+    $this->post(route('batches.grazings.store', $this->moutons), ['uuid' => (string) Str::uuid(), 'left_time' => '11:00', 'returned_time' => '20:00'] + $formulaire)
+        ->assertSessionHasErrors('returned_at');
+});
+
+test('une saisie erronée se retire avec son coût — tant que le lot n’est pas clôturé', function () {
+    operationDuBerger($this, 'raw_feeding.create', ['batch_id' => $this->moutons->id, 'resource' => 'Herbe', 'minutes_spent' => 720,
+        'fed_at' => now()->subHour()->toIso8601String()]);
+    operationDuBerger($this, 'grazing.create', sortieDuJour() + ['batch_id' => $this->moutons->id]);
+    expect((float) $this->moutons->labor_cost)->toEqualWithDelta(25000, 0.01);
+
+    app('auth')->forgetGuards();
+    $this->actingAs($this->adminUser)->delete(route('batches.raw_feedings.destroy', [$this->moutons, RawFeeding::sole()]))->assertSessionHas('success');
+    expect(RawFeeding::count())->toBe(0)->and((float) $this->moutons->fresh()->labor_cost)->toEqualWithDelta(1000, 0.01);
+
+    $this->delete(route('batches.grazings.destroy', [$this->poulets, GrazingSession::sole()]))->assertNotFound();
+    $this->moutons->update(['status' => 'Terminé']);
+    $this->delete(route('batches.grazings.destroy', [$this->moutons, GrazingSession::sole()]))->assertSessionHasErrors('batch_id');
+    expect(GrazingSession::count())->toBe(1);
+});
+
+test('l’avertissement de têtes manquantes s’affiche à l’écran', function () {
+    $this->actingAs($this->adminUser)->followingRedirects()->from(route('batches.show', $this->moutons))
+        ->post(route('batches.grazings.store', $this->moutons), ['grazed_on' => today()->toDateString(), 'left_time' => '08:00',
+            'returned_time' => '12:00', 'mode' => 'garde', 'heads_out' => 20, 'heads_back' => 18])
+        ->assertOk()->assertSee('2 tête(s) manquante(s) au retour — l’élevage est prévenu');
 });

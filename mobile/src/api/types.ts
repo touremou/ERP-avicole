@@ -163,6 +163,8 @@ export interface PullEntity<T = Record<string, unknown>> {
 
 export interface PullResponse {
   server_time: string
+  /** Empreinte de ce que le compte a le droit de recevoir (absente d'un serveur antérieur). */
+  perimetre?: string
   entities: {
     batches: PullEntity<RefBatch>
     buildings: PullEntity<RefBuilding>
@@ -790,6 +792,8 @@ export interface RefSlaughterOrder {
   updated_at: string
   /** Pourquoi l'ordre ne s'exécute pas aujourd'hui (SlaughterOrder::blocage) — null s'il le peut. */
   blocage?: string | null
+  /** Fin du délai d'attente (AAAA-MM-JJ) si le blocage se lève tout seul ; sinon null. */
+  blocage_jusquau?: string | null
   /** Gammes de sortie de l'espèce, avec leur bande de rendement (SlaughterOrder::presentations). */
   presentations?: { code: string; label: string; min: number; max: number }[]
   /** Sous-produits collectés pour l'espèce (SlaughterOrder::byproductTypes). */

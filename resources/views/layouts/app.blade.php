@@ -81,6 +81,23 @@
                 </div>
             @endif
 
+            {{-- AVERTISSEMENTS ET INFORMATIONS — seule la fiche du lot affichait
+                 les premiers ; ailleurs (écart de caisse, tâche déjà faite,
+                 pointage du jour…) le message partait et personne ne le voyait. --}}
+            @foreach(['warning' => ['⚠️', 'border-amber-500', __('À vérifier')], 'info' => ['ℹ️', 'border-sky-500', __('Information')]] as $genre => [$icone, $bordure, $titre])
+            @if(session($genre))
+                <div class="fixed top-24 right-6 z-[100] animate-slide-in {{ session('success') || session('error') ? 'mt-24' : '' }}" x-data x-init="setTimeout(() => $el.remove(), 12000)">
+                    <div class="bg-slate-900 border-l-4 {{ $bordure }} p-5 rounded-2xl shadow-2xl flex items-center gap-4 min-w-[300px] max-w-md" role="status">
+                        <div class="text-lg leading-none">{{ $icone }}</div>
+                        <div class="text-left">
+                            <p class="text-[8px] font-black text-slate-400 uppercase tracking-[0.2em] mb-1">{{ $titre }}</p>
+                            <p class="text-white text-[11px] font-bold leading-snug">{{ session($genre) }}</p>
+                        </div>
+                    </div>
+                </div>
+            @endif
+            @endforeach
+
             {{-- ERREURS DE VALIDATION (globales — ex. doublon, champ invalide) --}}
             @if($errors->any())
                 <div class="fixed top-24 right-6 z-[100] animate-slide-in" x-data x-init="setTimeout(() => $el.remove(), 8000)">

@@ -24,7 +24,8 @@ use Illuminate\Support\Facades\Gate;
  *   • titulaire (fiche employé liée au compte) — voit et coche SES tâches,
  *     sans aucun droit ;
  *   • planning.L — voit le planning de toute l'équipe du site ;
- *   • planning.C — crée une tâche et l'affecte ;
+ *   • sans aucun droit — ajoute une tâche à SA propre liste ;
+ *   • planning.C — crée une tâche et l'affecte à autrui ou au libre-service ;
  *   • planning.M — modifie, réaffecte, clôt pour autrui, génère, gère les modèles ;
  *   • planning.S — supprime (Direction).
  *
@@ -292,6 +293,18 @@ class TaskController extends Controller
         // même trou (agent prêté, dossier archivé entre-temps) et faisait planter
         // la confirmation d'une affectation pourtant enregistrée.
         return back()->with('success', "Tâche assignée à {$employee->first_name}.");
+    }
+
+    /** Sa propre tâche : sans droit Planning, comme au terrain (CreatePersonalTask). */
+    public function storePersonal(Request $request, \App\Actions\Task\CreatePersonalTask $action)
+    {
+        if (! $action::autorise(Auth::user())) {
+            return back()->with('error', __('Votre compte n’est rattaché à aucune fiche employé.'));
+        }
+
+        $tache = $action->execute($request->validate($action::regles()), Auth::user());
+
+        return back()->with('success', __('Tâche « :titre » ajoutée à votre liste.', ['titre' => $tache->title]));
     }
 
     public function storeManual(Request $request)

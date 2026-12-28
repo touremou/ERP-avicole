@@ -23,6 +23,7 @@ class WaterSource extends Model
         'current_level_liters'  => 'decimal:2',
         'current_level_percent' => 'decimal:2',
         'is_active'             => 'boolean',
+        'deactivated_at'        => 'datetime',
         'is_default'            => 'boolean',
     ];
 
@@ -31,6 +32,13 @@ class WaterSource extends Model
 
     protected static function booted(): void
     {
+        // Date de désactivation : un relevé antérieur reste recevable (refusDeReleve).
+        static::updating(function (WaterSource $source) {
+            if ($source->isDirty('is_active')) {
+                $source->deactivated_at = $source->is_active ? null : now();
+            }
+        });
+
         // Alerte automatique au FRANCHISSEMENT du seuil bas (≥30% → <30%) : une
         // seule notification par descente, quel que soit le chemin qui a baissé
         // le niveau (relevé de consommation, pointage journalier…). Un
@@ -57,12 +65,21 @@ class WaterSource extends Model
      * Pourquoi on ne relève pas cette source — ou null. Le bureau ne liste que
      * les sources actives (UtilityController) ; le terrain les recevait toutes
      * et le serveur acceptait un relevé sur une source désactivée.
+     *
+     * C'est la DATE DU RELEVÉ qui compte : relevé le 3, source désactivée le 5,
+     * téléphone synchronisé le 6 — le relevé est juste.
      */
-    public static function refusDeReleve(?int $sourceId): ?string
+    public static function refusDeReleve(?int $sourceId, mixed $date = null): ?string
     {
         $source = $sourceId ? static::find($sourceId) : null;
+        if (! $source || $source->is_active) {
+            return null;
+        }
 
-        return $source && ! $source->is_active
+        $avant = $source->deactivated_at
+            && \Carbon\Carbon::parse($date ?? now())->startOfDay()->lte($source->deactivated_at->copy()->startOfDay());
+
+        return ! $avant
             ? __('Cette source d’eau est désactivée : plus de relevé ni de ravitaillement.')
             : null;
     }

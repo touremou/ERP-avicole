@@ -331,7 +331,7 @@ class AppServiceProvider extends ServiceProvider
             // gèrent déjà admin ET verrou licence — sinon l'admin contournerait la
             // licence sur ces tiers partagés (le slug composite est invisible du
             // résolveur de licence ci-dessus).
-            $composite = ['clients.read', 'clients.create', 'clients.modify'];
+            $composite = ['clients.read', 'clients.create', 'clients.modify', 'aliment.receptionner'];
 
             try {
                 if (! in_array($ability, $composite, true) && ($user->userRole?->name ?? '') === 'admin') {

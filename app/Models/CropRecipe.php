@@ -110,6 +110,17 @@ class CropRecipe extends Model
         return false;
     }
 
+    /**
+     * Les recettes à proposer pour une culture ; toutes si aucune ne correspond
+     * (« Paddy » pour du riz) — mieux vaut une liste longue qu'une liste vide.
+     */
+    public static function pour(\Illuminate\Support\Collection $recettes, ?string $culture): \Illuminate\Support\Collection
+    {
+        $convenables = $recettes->filter(fn (self $r) => $r->convientA($culture));
+
+        return $convenables->isNotEmpty() ? $convenables : $recettes;
+    }
+
     /** Racines des mots d'au moins 3 lettres (4 premières lettres, sans accents). */
     public static function racines(string $texte): array
     {

@@ -31,6 +31,13 @@ class UpdateDailyCheckRequest extends FormRequest
             foreach (\App\Models\DailyCheck::erreursDeSaisie($this->all()) as $champ => $message) {
                 $validator->errors()->add($champ, $message);
             }
+            // Aliment du secteur du lot, comme à la création.
+            $check = $this->route('daily_check');
+            $lot = $check instanceof \App\Models\DailyCheck ? $check->batch : \App\Models\DailyCheck::find($check)?->batch;
+            if ($lot && ! $lot->accepteAliment($this->input('feed_type'))
+                && trim((string) $this->input('feed_type')) !== trim((string) ($check->feed_type ?? ''))) {
+                $validator->errors()->add('feed_type', __("Cet aliment est destiné à un autre type d'élevage que ce lot."));
+            }
         });
     }
 
@@ -89,6 +96,8 @@ class UpdateDailyCheckRequest extends FormRequest
         $litterChanged = $this->has('litter_changed') ? 1 : 0;
 
         $this->merge([
+            // Aucun aliment : chaîne vide, comme à la création (RecordDailyCheck).
+            'feed_type'          => (string) $this->input('feed_type'),
             'litter_changed'     => $litterChanged,
             'qty_quarantine_in'  => $this->input('qty_quarantine_in', 0) ?: 0,
             'qty_quarantine_out' => $this->input('qty_quarantine_out', 0) ?: 0,

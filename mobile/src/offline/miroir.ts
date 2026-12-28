@@ -30,3 +30,11 @@ export function miroirAReconstruire(
   if (!proprietaire) return true
   return proprietaire.user_id !== compte.user_id || (proprietaire.farm_id ?? null) !== (compte.farm_id ?? null)
 }
+
+/**
+ * Le compte peut-il désormais recevoir autre chose qu'à la dernière synchro ?
+ * `recu` absent : serveur antérieur, on ne sait pas — le delta suffit.
+ */
+export function perimetreChange(connu: string | null | undefined, recu: string | undefined): boolean {
+  return recu !== undefined && connu !== recu
+}

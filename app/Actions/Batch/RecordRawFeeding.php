@@ -3,8 +3,6 @@
 namespace App\Actions\Batch;
 
 use App\Models\Batch;
-use App\Models\BatchCostAllocation;
-use App\Models\Employee;
 use App\Models\RawFeeding;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -29,7 +27,7 @@ final class RecordRawFeeding
 {
     /**
      * @param  array{uuid?: string, batch_id: int, fed_at: string, resource: string, quantity?: ?float,
-     *               quantity_unit?: ?string, minutes_spent: int, plot_id?: ?int, notes?: ?string}  $data
+     *               quantity_unit?: ?string, minutes_spent: int, employee_id?: ?int, plot_id?: ?int, notes?: ?string}  $data
      */
     public function execute(array $data, User $auteur): RawFeeding
     {
@@ -38,10 +36,10 @@ final class RecordRawFeeding
         }
 
         $lot = Batch::findOrFail($data['batch_id']);
-        if (! $lot->isActive() && ! $lot->isSolde()) {
-            throw ValidationException::withMessages([
-                'batch_id' => __('Le lot :code est clôturé : on ne le nourrit plus.', ['code' => $lot->code]),
-            ]);
+        // Vie du lot : ouvert aux coûts, date ni future ni d'avant l'arrivée —
+        // la règle commune (Batch::refusDeSaisie), qui manquait ici.
+        if ($refus = $lot->refusDeSaisie($data['fed_at'], 'fed_at', lotOuvert: false)) {
+            throw ValidationException::withMessages($refus);
         }
         if (! $lot->accepteAlimentationBrute()) {
             throw ValidationException::withMessages([
@@ -49,8 +47,7 @@ final class RecordRawFeeding
             ]);
         }
 
-        /** @var Employee|null $employe */
-        $employe = $auteur->employee;
+        $employe = ImputerMainDOeuvre::ouvrier($auteur, $data['employee_id'] ?? null);
         $taux = $employe?->coutHoraire() ?? 0.0;
         $minutes = (int) $data['minutes_spent'];
         $cout = round($minutes / 60 * $taux, 2);
@@ -73,19 +70,8 @@ final class RecordRawFeeding
                 'notes'           => $data['notes'] ?? null,
             ]);
 
-            if ($cout > 0) {
-                $nom = $employe ? trim($employe->first_name . ' ' . $employe->last_name) : $auteur->name;
-                BatchCostAllocation::create([
-                    'farm_id'      => $lot->farm_id,
-                    'batch_id'     => $lot->id,
-                    'category'     => BatchCostAllocation::MAIN_OEUVRE_ALIMENTATION,
-                    'label'        => "Main-d'œuvre : Coupe/Distribution {$distribution->resource} - {$nom}",
-                    'amount'       => $cout,
-                    'allocated_on' => $distribution->fed_at->toDateString(),
-                    'source_type'  => $distribution->getMorphClass(),
-                    'source_id'    => $distribution->id,
-                ]);
-            }
+            ImputerMainDOeuvre::imputer($lot, $distribution, "Coupe/Distribution {$distribution->resource}",
+                $distribution->fed_at, $employe, $auteur);
 
             return $distribution;
         });

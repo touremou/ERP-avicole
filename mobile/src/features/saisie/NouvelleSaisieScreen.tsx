@@ -8,6 +8,7 @@
 import { Link } from 'react-router-dom'
 import { t, dateLocale } from '../../i18n'
 import { useFieldTasks } from '../home/useFieldTasks'
+import { blocageDuJour } from '../../offline/eligibilite'
 
 export function NouvelleSaisieScreen() {
   const { batches, checksTodo, eggsTodo, slaughterOrders, millProductions, cropCycles, can } = useFieldTasks()
@@ -76,7 +77,7 @@ export function NouvelleSaisieScreen() {
           <div className="section-head"><h3>{t('Abattages à exécuter')}</h3><span className="section-count">{slaughterOrders.length}</span></div>
           {slaughterOrders.map((order) => (
             <Link key={order.id} to={`/abattoir/execution/${order.id}`} className="task-card">
-              <span className="task-title">🔪 {order.order_number}</span>
+              <span className="task-title">{blocageDuJour(order, new Date().toISOString().slice(0, 10)) ? '⛔' : '🔪'} {order.order_number}</span>
               <span className="task-meta">{order.planned_quantity} {t('sujets')} · {order.planned_date}</span>
             </Link>
           ))}
@@ -88,7 +89,7 @@ export function NouvelleSaisieScreen() {
           <div className="section-head"><h3>{t('OP provenderie à clôturer')}</h3><span className="section-count">{millProductions.length}</span></div>
           {millProductions.map((op) => (
             <Link key={op.id} to={`/provenderie/cloture/${op.id}`} className="task-card">
-              <span className="task-title">🏭 {op.batch_number}</span>
+              <span className="task-title">{op.blocage_de_cloture ? '⛔' : '🏭'} {op.batch_number}</span>
               <span className="task-meta">{Number(op.quantity_produced).toLocaleString(dateLocale())} kg · {op.status}</span>
             </Link>
           ))}

@@ -393,6 +393,30 @@
                             <button type="submit" class="w-full bg-slate-900 text-white py-3 rounded-xl font-black text-[9px] uppercase tracking-widest hover:bg-indigo-600 border-none cursor-pointer italic">Créer</button>
                         </form>
                     </div>
+                    @else
+                    {{-- Sans droit Planning : SA propre liste, comme au téléphone. --}}
+                    @if(\App\Actions\Task\CreatePersonalTask::autorise(auth()->user()))
+                    <div class="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm text-left">
+                        <h4 class="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
+                            <i class="fa-solid fa-plus text-indigo-500"></i> {{ __('Ajouter à ma liste') }}
+                        </h4>
+                        <form method="POST" action="{{ route('tasks.store_personal') }}" class="space-y-3">
+                            @csrf
+                            <input type="text" name="title" required maxlength="255" value="{{ old('title') }}" placeholder="{{ __('Titre de la tâche...') }}" class="w-full bg-slate-50 border-none rounded-xl p-3 text-xs font-black shadow-inner outline-none">
+                            @include('tasks.partials.category-select', [
+                                'required' => true,
+                                'class'    => 'w-full bg-slate-50 border-none rounded-xl p-2.5 text-[10px] font-black uppercase shadow-inner outline-none',
+                            ])
+                            <input type="hidden" name="scheduled_date" value="{{ $date->toDateString() }}">
+                            <select name="priority" class="w-full bg-slate-50 border-none rounded-xl p-2.5 text-[10px] font-black uppercase shadow-inner outline-none">
+                                @foreach(['normale' => __('Normale'), 'haute' => __('Haute'), 'critique' => __('Critique'), 'basse' => __('Basse')] as $code => $libelle)
+                                    <option value="{{ $code }}">{{ $libelle }}</option>
+                                @endforeach
+                            </select>
+                            <button type="submit" class="w-full bg-slate-900 text-white py-3 rounded-xl font-black text-[9px] uppercase tracking-widest hover:bg-indigo-600 border-none cursor-pointer italic">{{ __('Ajouter') }}</button>
+                        </form>
+                    </div>
+                    @endif
                     @endcan
 
                     {{-- RÉSUMÉ PAR CATÉGORIE --}}
