@@ -195,7 +195,7 @@ test('le remboursement sort du compte qui a encaissé ; une vente remboursée pe
 test('une vente de poussins annulée les rend au couvoir', function () {
     $vente = venteDeSujets($this->lot, acheteur($this->farm->id)->id, $this->adminUser->id, 1, 'brouillon');
     $incubation = new Incubation(['farm_id' => $this->farm->id, 'hatched_chicks' => 500]);
-    $incubation->forceFill(['code_incubation' => 'INC-T', 'batch_id' => $this->lot->id, 'eggs_count' => 600, 'status' => 'eclos',
+    $incubation->forceFill(['code_incubation' => 'INC-T', 'batch_id' => $this->lot->id, 'eggs_count' => 600, 'status' => 'clos',
         'start_date' => today()->subDays(21), 'hatch_date_expected' => today(),
         'incubator_id' => App\Models\Incubator::create(['farm_id' => $this->farm->id, 'name' => 'C1', 'capacity' => 1000, 'status' => 'Disponible'])->id])->save();
     ChickDispatch::create(['farm_id' => $this->farm->id, 'incubation_id' => $incubation->id, 'destination_type' => 'vente', 'quantity' => 200,
@@ -218,7 +218,7 @@ test('on n’expédie pas sur une vente encore en brouillon', function () {
 
 test('la fiche d’un lot en quarantaine ne le déménage pas', function () {
     HealthIncident::create(['farm_id' => $this->farm->id, 'batch_id' => $this->lot->id, 'building_id' => $this->building->id, 'user_id' => $this->adminUser->id, 'symptoms' => 'Toux',
-        'status' => 'ouvert', 'is_quarantined' => true, 'quarantine_started_at' => now(), 'incident_date' => today(), 'mortality_count' => 0]);
+        'status' => HealthIncident::STATUS_PENDING, 'is_quarantined' => true, 'quarantine_started_at' => now(), 'incident_date' => today(), 'mortality_count' => 0]);
     $autre = Building::factory()->create(['farm_id' => $this->farm->id, 'type' => 'chair', 'capacity' => 5000]);
     expect(fn () => app(App\Actions\Batch\UpdateBatch::class)->execute($this->lot, ['building_id' => $autre->id]))
         ->toThrow(Illuminate\Validation\ValidationException::class);
