@@ -43,7 +43,7 @@ beforeEach(function () {
     SitesDuCompte::rattacher($this->adminUser, [$this->farm->id]);
 });
 
-function compteDuProfil(string $profil, int $ferme): User
+function compteAvecProfil(string $profil, int $ferme): User
 {
     $compte = User::factory()->create(['role_id' => Role::where('name', $profil)->value('id')]);
     SitesDuCompte::rattacher($compte, [$ferme]);
@@ -67,7 +67,7 @@ function pousserDepuisLeTelephone(Tests\TestCase $test, User $compte, string $ty
 }
 
 test('le magasinier et l’agent provenderie réceptionnent l’aliment, au téléphone et au bureau', function (string $profil) {
-    $compte = compteDuProfil($profil, $this->farm->id);
+    $compte = compteAvecProfil($profil, $this->farm->id);
 
     // Au téléphone : le lot descend, avec ses aliments — et rien de son suivi.
     telephoneDe($this, $compte);
@@ -94,7 +94,7 @@ test('le magasinier et l’agent provenderie réceptionnent l’aliment, au tél
 })->with(['profil-magasinier', 'profil-agent-provenderie']);
 
 test('la réception reste fermée à qui n’a ni provenderie ni magasin', function () {
-    $this->actingAs(compteDuProfil('profil-veterinaire', $this->farm->id))->get(route('feed-purchases.create'))->assertStatus(302);
+    $this->actingAs(compteAvecProfil('profil-veterinaire', $this->farm->id))->get(route('feed-purchases.create'))->assertStatus(302);
 });
 
 test('un client suspendu ou blacklisté peut payer ce qu’il doit, aux deux portes', function (string $statut) {
@@ -116,8 +116,8 @@ test('un client suspendu ou blacklisté peut payer ce qu’il doit, aux deux por
 })->with(['suspendu', 'blackliste']);
 
 test('chacun ajoute une tâche à SA liste au bureau, sans pouvoir en affecter à autrui', function () {
-    $agent = compteDuProfil('profil-agent-terrain', $this->farm->id);
-    $sansFiche = compteDuProfil('profil-agent-terrain', $this->farm->id);
+    $agent = compteAvecProfil('profil-agent-terrain', $this->farm->id);
+    $sansFiche = compteAvecProfil('profil-agent-terrain', $this->farm->id);
     $fiche = Employee::factory()->create(['farm_id' => $this->farm->id, 'user_id' => $agent->id, 'status' => 'Actif']);
     $collegue = Employee::factory()->create(['farm_id' => $this->farm->id, 'status' => 'Actif']);
     $tache = ['title' => 'Réparer l’abreuvoir', 'category' => array_key_first(App\Models\TaskTemplate::CATEGORIES),
