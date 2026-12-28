@@ -22,31 +22,61 @@ class UpdateFeedPurchase
             if ($lot && $motif = $lot->motifRefusImputation()) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['batch_id' => $motif]);
             }
-            $oldQuantity = (float) $feedPurchase->quantity;
-            $newQuantity = (float) $data['quantity'];
-            $oldType     = $feedPurchase->feed_type;
-            $newType     = $data['feed_type'];
+            $oldType   = $feedPurchase->feed_type;
+            $newType   = trim($data['feed_type']);
+            $categorie = $feedPurchase->categorieDeStock();
+            $avant     = $feedPurchase->quantiteEnStock();
+            $apres     = $feedPurchase->quantiteEnStock((float) $data['quantity']);
+            $prixAvant = $avant > 0 ? (float) $feedPurchase->total_price / $avant : 0.0;
+            $prixApres = $apres > 0 ? (float) $data['unit_price'] / $apres : 0.0;
 
-            // 1. RÉGULARISATION PAR DELTA (Mouvement net)
-            if ($oldType !== $newType) {
-                StockIntegrationService::syncMovement($oldType, 'conso', $oldQuantity, 'out', "Rectification Type (Annulation)");
-                StockIntegrationService::syncMovement($newType, 'conso', $newQuantity, 'in', "Rectification Type (Nouveau)");
-            } else {
-                $diff = $newQuantity - $oldQuantity;
-                if ($diff != 0) {
-                    StockIntegrationService::syncMovement($newType, 'conso', abs($diff), $diff > 0 ? 'in' : 'out', "Ajustement quantité achat");
+            /*
+             * 1. LE STOCK, DANS L'UNITÉ OÙ IL EST ENTRÉ.
+             *
+             * L'achat entre converti (10 sacs de 50 kg = 500 kg), dans SA
+             * catégorie. La correction envoyait « 10 » sans unité ni catégorie :
+             * passer de 10 à 12 sacs ajoutait 2 kg, et corriger des copeaux ne
+             * trouvait aucun article. Quantités ici déjà converties, donc
+             * exprimées dans l'unité pivot de l'article.
+             *
+             * Sortie STRICTE : retirer un aliment déjà consommé plafonnait le
+             * stock à zéro sans un mot. On le dit.
+             */
+            $mouvement = function (string $article, float $quantite, string $sens, ?float $cout = null) use ($categorie, $feedPurchase) {
+                $stock = \App\Models\Stock::where('category', $categorie)
+                    ->where(fn ($q) => $q->where('item_name', $article)->orWhere('feed_type', $article))->first();
+                $fait = StockIntegrationService::syncMovement($article, $categorie, $quantite, $sens,
+                    "Rectification achat #{$feedPurchase->id}", $stock?->unit ?? 'KG', $cout, strictOut: $sens === 'out');
+                if (! $fait) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'feed_type' => __('Article « :a » introuvable au stock : rectification impossible.', ['a' => $article]),
+                    ]);
                 }
+            };
+
+            if ($oldType !== $newType) {
+                $mouvement($oldType, $avant, 'out');
+                StockIntegrationService::ensureItem($categorie, $newType, $feedPurchase->quantiteEnStock(1) !== 1.0 ? 'KG' : ($feedPurchase->unit ?: 'KG'), $prixApres);
+                $mouvement($newType, $apres, 'in', $prixApres);
+            } else {
+                if (abs($apres - $avant) > 0.0001) {
+                    $mouvement($newType, abs($apres - $avant), $apres > $avant ? 'in' : 'out', $apres > $avant ? $prixApres : null);
+                }
+                // 1 bis. LE PRIX corrigé corrige le coût moyen de ce qui reste.
+                $reste = (float) (\App\Models\Stock::where('category', $categorie)
+                    ->where(fn ($q) => $q->where('item_name', $newType)->orWhere('feed_type', $newType))->value('current_quantity') ?? 0);
+                StockIntegrationService::corrigerValeur($newType, $categorie, ($prixApres - $prixAvant) * min($reste, min($avant, $apres)));
             }
 
             // 2. UPDATE COMPTABLE
             $feedPurchase->update([
-                'feed_type'     => $data['feed_type'],
+                'feed_type'     => $newType,
                 'quantity'      => $data['quantity'],
-                'unit_price'    => $data['unit_price'] / max($data['quantity'], 1),
+                'unit_price'    => $data['unit_price'] / $data['quantity'],
                 'total_price'   => $data['unit_price'],
                 'supplier'      => $data['supplier'] ?? null,
                 'purchase_date' => $data['purchase_date'],
-                'metadata'      => array_merge($feedPurchase->metadata ?? [], $data['metadata'] ?? [])
+                'metadata'      => array_merge($data['metadata'] ?? [], $feedPurchase->metadata ?? [])
             ]);
 
             return $feedPurchase;

@@ -77,8 +77,10 @@ class HealthController extends Controller
         if (Gate::denies('elevage.M')) return back()->with('error', 'Action non autorisée.');
         return view('health.edit', [
             'health'    => $health,
-            'batches'   => Batch::active()
-                                ->whereHas('building', fn($q) => $q->physical())
+            // Le lot du soin, même soldé : absent de la liste, le navigateur en
+            // choisissait un autre et le soin changeait de lot en silence.
+            'batches'   => Batch::where(fn ($q) => $q->where('id', $health->batch_id)
+                                ->orWhere(fn ($a) => $a->active()->whereHas('building', fn ($b) => $b->physical())))
                                 ->with('building')
                                 ->orderBy('code')
                                 ->get(),
@@ -103,6 +105,10 @@ class HealthController extends Controller
     public function destroy(HealthCheck $health)
     {
         if (Gate::denies('elevage.S')) return back()->with('error', 'Seul un superviseur peut supprimer une intervention.');
+
+        if ($motif = $health->batch?->motifRefusImputation()) {
+            return back()->with('error', $motif);
+        }
 
         // [INTÉGRATION STOCK FUTURE] : Restituer le stock de vaccin si annulé.
         $health->delete();

@@ -257,4 +257,28 @@ class Incubation extends Model
                 ->where('status', 'mirage_fait')
                 ->where('updated_at', '>=', $depuis)));
     }
+
+    /** Poussins partis du couvoir (ChickDispatch::scopeEffectifs). */
+    public function poussinsPartis(): int
+    {
+        return (int) ChickDispatch::where('incubation_id', $this->id)->effectifs()->sum('quantity');
+    }
+
+    public function poussinsRestants(): int
+    {
+        return max(0, (int) ($this->hatched_chicks ?? 0) - $this->poussinsPartis());
+    }
+
+    /** Remet les compteurs de départ d'accord avec les départs réels. */
+    public function recompterLesPoussins(): void
+    {
+        $compteurs = array_filter([
+            'chicks_dispatched' => $this->poussinsPartis(),
+            'chicks_remaining'  => $this->poussinsRestants(),
+        ], fn ($colonne) => \Illuminate\Support\Facades\Schema::hasColumn('incubations', $colonne), ARRAY_FILTER_USE_KEY);
+
+        if ($compteurs !== []) {
+            $this->update($compteurs);
+        }
+    }
 }

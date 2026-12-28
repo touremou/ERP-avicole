@@ -51,7 +51,10 @@ class CropCycleObserver
         foreach ($cycle->inputs()->get() as $input) {
             $input->delete();
         }
-        $cycle->protocolCompletions()->delete();
+        foreach ($cycle->protocolCompletions()->get() as $etape) {
+            $etape->rendreLeStock();
+            $etape->delete();
+        }
     }
 
     public function deleted(CropCycle $cycle): void

@@ -27,7 +27,11 @@ class UpdateStockAction
             // aligne aussi last_unit_price (le CMP, base de valorisation de
             // l'inventaire) — cohérent avec CreateStockAction et syncMovement,
             // qui maintiennent toujours unit_price == last_unit_price.
-            $unitPrice = (float) ($data['unit_price'] ?? 0);
+            // Prix laissé VIDE = inchangé : il remettait le coût moyen à zéro, et
+            // toute consommation suivante devenait gratuite.
+            $unitPrice = isset($data['unit_price'])
+                ? (float) $data['unit_price']
+                : (float) ($stock->last_unit_price ?? $stock->unit_price ?? 0);
 
             $stock->update([
                 'item_name'        => trim($data['item_name']),

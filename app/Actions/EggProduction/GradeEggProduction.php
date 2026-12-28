@@ -68,7 +68,12 @@ class GradeEggProduction
 
             foreach ($lossMap as $field => $stockName) {
                 $newVal    = (int) ($data[$field] ?? 0);
-                $oldVal    = (int) ($prod->$field ?? 0);
+                // Notées à la COLLECTE, les pertes n'ont encore rien fait entrer
+                // au stock : tant que la journée n'est pas triée, tout est à
+                // créditer. On ne créditait que l'écart, alors que la réouverture
+                // du tri retire la totalité — « Cassé » perdait des alvéoles
+                // jamais entrées.
+                $oldVal    = $prod->is_graded ? (int) ($prod->$field ?? 0) : 0;
                 $deltaUnits = $newVal - $oldVal;
                 $deltaAlv   = round($deltaUnits / \App\Services\UnitConverter::eggsPerTray(), 4);
 

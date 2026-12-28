@@ -57,6 +57,29 @@ class FeedPurchase extends Model
         return $this->belongsTo(Batch::class)->withTrashed();
     }
 
+    /** Catégorie de STOCK où l'achat est entré (conso, litieres, materiels). */
+    public function categorieDeStock(): string
+    {
+        return $this->metadata['category'] ?? \App\Models\Stock::CAT_CONSO;
+    }
+
+    /**
+     * Quantité entrée au stock, dans l'unité PIVOT de l'article (kg pour un sac
+     * d'aliment) — la conversion de CreateFeedPurchase, pour que corriger ou
+     * annuler l'achat retire exactement ce qu'il a ajouté.
+     */
+    public function quantiteEnStock(?float $quantite = null): float
+    {
+        return (float) \App\Services\UnitConverter::toStockBase(
+            $quantite ?? (float) $this->quantity,
+            $this->unit ?: 'KG',
+            $this->categorieDeStock(),
+            // `bag_weight` est une surcharge DÉCLARÉE ; celui-ci est le poids
+            // réellement appliqué à l'entrée (réglage de la ferme ce jour-là).
+            (float) ($this->metadata['poids_sac_applique'] ?? $this->bag_weight),
+        );
+    }
+
     // --- LOGIQUE MÉTIER (ACCESSORS) ---
 
     /**

@@ -179,6 +179,11 @@ class StoredLotController extends Controller
             'reason' => 'nullable|string|max:255',
         ]);
 
+        // Une clôture ne se réécrit pas : une perte devenait « vendu ».
+        if ($storedLot->status !== StoredLot::STATUS_EN_STOCK) {
+            return back()->with('error', __('Ce lot est déjà clôturé (:statut).', ['statut' => $storedLot->status_label]));
+        }
+
         // La clôture ne touche PAS l'inventaire : la vente le décrémente par son
         // propre chemin (déstockage à la validation). Doubler la sortie ici
         // ferait disparaître la marchandise deux fois.

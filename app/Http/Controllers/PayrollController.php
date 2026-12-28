@@ -721,7 +721,12 @@ class PayrollController extends Controller
              * aujourd'hui. Borné au premier jour du congé : rentrer le jour même
              * de son départ enregistre cette journée-là, et jamais moins.
              */
-            $finReelle = today()->subDay()->max($leave->start_date->copy()->startOfDay());
+            // Jamais au-delà de la fin PRÉVUE : cliquer « Retour » trois semaines
+            // après la fin d'un congé l'allongeait jusqu'à hier — solde et
+            // retenue de salaire compris.
+            $finReelle = today()->subDay()
+                ->min($leave->end_date->copy()->startOfDay())
+                ->max($leave->start_date->copy()->startOfDay());
 
             $decompteApres = PayrollService::workingDaysBetween(
                 $leave->start_date->copy()->startOfDay(),

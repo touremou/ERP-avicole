@@ -47,7 +47,7 @@ class RecordCcp
             if (! $conforme && $record->slaughter_order_id) {
                 $order = SlaughterOrder::lockForUpdate()->find($record->slaughter_order_id);
 
-                if ($order && $order->status !== 'bloque') {
+                if ($order && ! in_array($order->status, ['bloque', 'annule'], true)) {
                     app(BlockSlaughterOrder::class)->execute(
                         $order,
                         'Blocage automatique — ' . CcpRecord::labelFor($record->ccp)

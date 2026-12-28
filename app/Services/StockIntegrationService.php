@@ -151,6 +151,30 @@ class StockIntegrationService
     }
 
     /**
+     * CORRIGE LA VALEUR d'un article sans toucher à sa quantité : l'achat était
+     * enregistré au mauvais prix, ou il est annulé. La différence se répartit
+     * sur ce qui reste en stock (coût moyen pondéré) ; ce qui est déjà consommé
+     * garde le coût figé sur les pointages.
+     */
+    public static function corrigerValeur(string $itemName, string $category, float $difference): void
+    {
+        $trouve = self::findStock($itemName, $category);
+        if (! $trouve || abs($difference) < 0.01) {
+            return;
+        }
+
+        DB::transaction(function () use ($trouve, $difference) {
+            $stock = Stock::lockForUpdate()->find($trouve->id);
+            $qte = (float) $stock->current_quantity;
+            if ($qte <= 0) {
+                return;
+            }
+            $cmp = round(max(0, (float) ($stock->last_unit_price ?? 0) + $difference / $qte), 2);
+            $stock->update(['unit_price' => $cmp, 'last_unit_price' => $cmp]);
+        });
+    }
+
+    /**
      * Alias rétro-compatible.
      */
     public static function sync(
@@ -208,6 +232,15 @@ class StockIntegrationService
 
         // 1. Recherche EXACTE (prioritaire)
         $stock = Stock::where('item_name', $itemName)
+                      ->where('category', $category)
+                      ->first();
+
+        if ($stock) return $stock;
+
+        // 1 bis. Par la PHASE D'ALIMENT (feed_type), la clé stable : renommer
+        // l'article dans l'inventaire coupait le déstockage — l'aliment était
+        // compté mangé sans jamais sortir du magasin.
+        $stock = Stock::where('feed_type', $itemName)
                       ->where('category', $category)
                       ->first();
 

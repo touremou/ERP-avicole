@@ -157,6 +157,13 @@ class SupplierInvoiceController extends Controller
             return back()->with('error', 'Cet achat est déjà annulé.');
         }
 
+        // Facture d'un achat d'aliment : l'annuler seule effaçait la dette en
+        // laissant l'aliment au stock. L'achat s'annule sur la fiche du lot,
+        // avec son stock ET sa facture (DeleteFeedPurchase).
+        if ($invoice->feed_purchase_id) {
+            return back()->with('error', __('Cette facture vient d’un achat d’aliment : annulez l’achat depuis la fiche du lot, sa facture suivra.'));
+        }
+
         /*
          * LA MÊME RÈGLE QUE CÔTÉ VENTE. `CancelSale` refuse d'annuler une vente
          * porteuse de paiements et renvoie vers le remboursement. Ici, rien ne

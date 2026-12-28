@@ -31,6 +31,13 @@ class ReopenBatch
             throw new \DomainException("Le lot {$batch->code} est déjà en cours de production.");
         }
 
+        // Seul un lot CLÔTURÉ se rouvre. Un lot soldé est encore ouvert (son
+        // effectif est à zéro parce que tout est vendu) : le « rouvrir »
+        // ressuscitait les sujets vendus. Un lot annulé se rétablit par sa fiche.
+        if (! in_array($batch->status, Batch::STATUTS_CLOTURES, true)) {
+            throw new \DomainException("Le lot {$batch->code} n'est pas clôturé (statut : {$batch->status}) : rien à rouvrir.");
+        }
+
         return DB::transaction(function () use ($batch) {
             /*
              * RESTAURATION, pas réconciliation — d'où `allowRaise`.
@@ -47,6 +54,18 @@ class ReopenBatch
              */
             $result = $this->quantityService->rebuildForBatch($batch, dryRun: true, allowRaise: true);
             $restoredQuantity = $result['new_quantity'];
+
+            // Le bâtiment a pu recevoir une autre bande depuis la clôture : la
+            // capacité se vérifie comme à la mise en place (CreateBatch). Le vide
+            // sanitaire ouvert par CETTE clôture, lui, se referme avec elle.
+            if ($building = \App\Models\Building::lockForUpdate()->find($batch->building_id)) {
+                $occupe = (int) Batch::where('building_id', $building->id)->active()
+                    ->where('id', '!=', $batch->id)->lockForUpdate()->sum('current_quantity');
+                if ($occupe > 0 && $occupe + $restoredQuantity > (int) $building->capacity) {
+                    throw new \DomainException("Réouverture impossible : {$building->name} héberge déjà {$occupe} sujets "
+                        . "pour {$building->capacity} places. Transférez d'abord l'autre bande.");
+                }
+            }
 
             // ─── Réouverture ───
             // Note : le CA œufs n'est pas rattaché au lot (stock mutualisé, cf.

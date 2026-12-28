@@ -23,4 +23,25 @@ class UpdateFeedPurchaseRequest extends FormRequest
             'metadata'      => 'nullable|array',
         ];
     }
+
+    /**
+     * Les listes de la réception valent aussi pour sa correction
+     * (FeedPurchase::refusDeReception). Une valeur INCHANGÉE passe : un achat
+     * ancien, saisi en texte libre, reste corrigeable.
+     */
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($validator) {
+            $achat = $this->route('feed_purchase');
+            if ($validator->errors()->isNotEmpty() || ! $achat instanceof \App\Models\FeedPurchase) {
+                return;
+            }
+            $donnees = ['metadata' => $achat->metadata, 'category' => $achat->metadata['category'] ?? null] + $this->all();
+            foreach (\App\Models\FeedPurchase::refusDeReception($achat->batch, $donnees) as $champ => $motif) {
+                if (trim((string) $this->input($champ)) !== trim((string) $achat->{$champ})) {
+                    $validator->errors()->add($champ, $motif);
+                }
+            }
+        });
+    }
 }

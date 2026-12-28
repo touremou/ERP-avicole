@@ -89,7 +89,7 @@ class ProcessSaleReturn
                     }
                 }
                 if ($item->decrementsBatchCount() && $item->batch_id) {
-                    Batch::find($item->batch_id)?->increment('current_quantity', (int) $qty);
+                    Batch::lockForUpdate()->find($item->batch_id)?->reprendreDesSujets((int) $qty);
                 }
 
                 // 2. Trace (snapshot).
@@ -178,6 +178,10 @@ class ProcessSaleReturn
                     'amount'       => -$refund,
                     'payment_date' => now()->toDateString(),
                     'method'       => $refundMethod,
+                    // Le remboursement sort du compte qui a encaissé : sans lui,
+                    // il tombait sur la première caisse et faussait les deux.
+                    'treasury_account_id' => $sale->payments()->where('amount', '>', 0)->where('method', $refundMethod)
+                        ->whereNotNull('treasury_account_id')->latest('id')->value('treasury_account_id'),
                     'received_by'  => Auth::id(),
                     'notes'        => "Remboursement retour {$return->reference}",
                 ]);

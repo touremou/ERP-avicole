@@ -30,6 +30,13 @@ class ChickDispatch extends Model
     /** La vente engendrée par un dispatch « vente » — null pour les autres destinations. */
     public function sale(): BelongsTo { return $this->belongsTo(Sale::class)->withTrashed(); }
 
+    /** Départs RÉELS : une vente annulée ou supprimée a rendu ses poussins au couvoir. */
+    public function scopeEffectifs($query)
+    {
+        return $query->where(fn ($q) => $q->whereNull('sale_id')
+            ->orWhereHas('sale', fn ($s) => $s->whereNull('sales.deleted_at')->where('status', '!=', 'annule')));
+    }
+
     public function getDestinationLabelAttribute(): string
     {
         return match($this->destination_type) {

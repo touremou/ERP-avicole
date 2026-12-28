@@ -99,6 +99,12 @@
                                 </div>
 
                                 <div>
+                                    <label for="withdrawal_days" class="block text-[10px] font-black text-rose-600 uppercase mb-3 ml-2 italic tracking-widest leading-none">{{ __("Délai d'attente (jours)") }}</label>
+                                    <input type="number" id="withdrawal_days" name="withdrawal_days" value="{{ old('withdrawal_days', $health->withdrawal_days) }}" min="0" max="365" placeholder="{{ __('0 = aucun délai') }}"
+                                           class="w-full p-5 bg-slate-50 rounded-2xl font-black text-2xl border-none text-rose-600 shadow-inner italic focus:ring-4 focus:ring-rose-500/10 transition outline-none">
+                                </div>
+
+                                <div>
                                     <label class="block text-[10px] font-black text-slate-400 uppercase mb-3 ml-2 italic tracking-widest leading-none">{{ __("Frais de l'intervention") }} ({{ currency() }})</label>
                                     <div class="relative">
                                         <input type="number" name="cost" value="{{ old('cost', (float)$health->cost) }}" min="0" step="0.01" required

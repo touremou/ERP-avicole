@@ -113,6 +113,7 @@ class ExpenseController extends Controller
 
         return view('expenses.edit', [
             'expense'        => $expense,
+            'treasuryAccounts' => \App\Models\TreasuryAccount::active()->orderBy('name')->get(['id', 'name']),
             'categories'     => Expense::CATEGORIES,
             'paymentMethods' => Expense::PAYMENT_METHODS,
             'batches'        => Batch::imputable()->live()->orderBy('code')->get(['id', 'code']), // actifs ET soldés : derniers coûts
@@ -188,6 +189,12 @@ class ExpenseController extends Controller
     {
         if (Gate::denies('depenses.M')) {
             return back()->with('error', 'Action non autorisée.');
+        }
+
+        // Dépense MIROIR d'un achat : l'annuler seule sortait le coût du
+        // résultat en laissant la facture due ou les litres dans la cuve.
+        if ($origine = $expense->pieceDOrigine()) {
+            return back()->with('error', __('Cette dépense vient de :piece : annulez cette pièce, la dépense suivra.', ['piece' => $origine]));
         }
 
         $action->execute($expense, $request->input('reason'));

@@ -35,6 +35,11 @@ class CreateFeedPurchase
             $category  = $data['category'] ?? Stock::CAT_CONSO;
             $consoType = $category === Stock::CAT_CONSO ? ($metadata['conso_type'] ?? 'Aliment') : null;
             $metadata  = array_filter(['conso_type' => $consoType, 'category' => $category] + $metadata, fn ($v) => $v !== null);
+            // Poids du sac FIGÉ sur l'achat : si la ferme change son réglage, une
+            // correction ultérieure doit retirer ce que l'achat a ajouté.
+            if ($category === Stock::CAT_CONSO && UnitConverter::isSac($data['unit'])) {
+                $metadata['poids_sac_applique'] = UnitConverter::bagWeight($metadata['bag_weight'] ?? null);
+            }
             $data['metadata'] = $metadata;
 
             // Un sac ne se convertit en kilos que pour l'ALIMENT : un sac de
@@ -63,7 +68,7 @@ class CreateFeedPurchase
             }
 
             // 2. ENREGISTREMENT DE LA TRANSACTION FINANCIÈRE
-            $realUnitPrice = $data['unit_price'] / max($data['quantity'], 1);
+            $realUnitPrice = $data['unit_price'] / $data['quantity']; // quantité > 0 (validée)
 
             $purchase = FeedPurchase::create(array_merge($data, [
                 'unit_price'  => $realUnitPrice,

@@ -59,6 +59,8 @@ class UpdateBatch
                 ]);
             }
 
+            $this->protegerLeBilan($batch, $payload);
+
             // Souche du référentiel (AnimalBreed::pourLeLot : breed_id fait foi).
             if (! empty($payload['breed_id']) || array_key_exists('model_name', $payload)) {
                 $souche = \App\Models\AnimalBreed::pourLeLot(
@@ -93,7 +95,22 @@ class UpdateBatch
 
             // ─── Vérification de capacité si le bâtiment change ───
             if (isset($payload['building_id']) && $payload['building_id'] != $batch->building_id) {
+                // Déménager par la fiche contournait la quarantaine que le
+                // transfert refuse (TransferBatch).
+                if ($quarantaine = $batch->activeQuarantine()) {
+                    throw ValidationException::withMessages(['building_id' => __(
+                        'Lot :code en quarantaine sanitaire (incident n°:id) : il ne change pas de bâtiment.',
+                        ['code' => $batch->code, 'id' => $quarantaine->id],
+                    )]);
+                }
                 $this->checkBuildingCapacity($batch, (int) $payload['building_id']);
+            }
+
+            // Un lot annulé remis en service reprend sa place : elle doit exister.
+            $statutAvant = $batch->status;
+            $retabli = $statutAvant === Batch::STATUS_ANNULE && ($payload['status'] ?? null) === Batch::STATUS_ACTIF;
+            if ($retabli && ($payload['building_id'] ?? $batch->building_id) == $batch->building_id) {
+                $this->checkBuildingCapacity($batch, (int) $batch->building_id);
             }
 
             // ─── Recalculs dérivés ───
@@ -131,10 +148,63 @@ class UpdateBatch
             // ─── Gestion statut bâtiment si changement ───
             if (isset($payload['building_id']) && $payload['building_id'] != $oldBuildingId) {
                 $this->updateBuildingStatuses($batch, $oldBuildingId, (int) $payload['building_id']);
+            } elseif ($retabli) {
+                Building::find($batch->building_id)?->markOccupied();
+            } elseif ($statutAvant === Batch::STATUS_ACTIF && $batch->status === Batch::STATUS_ANNULE
+                && ! Batch::where('building_id', $batch->building_id)->active()->exists()) {
+                // Lot créé par erreur : aucun animal n'est entré, le bâtiment
+                // restait « Occupé » par un lot qui n'existe pas.
+                Building::find($batch->building_id)?->markAvailable();
             }
 
             return $batch->fresh();
         });
+    }
+
+    /**
+     * CE QUI NE SE RÉÉCRIT PLUS.
+     *
+     *   • Lot CLÔTURÉ : son bilan est arrêté. Changer le prix d'achat déplaçait
+     *     l'acquisition sans la marge figée ; changer le bâtiment mettait
+     *     « Occupé » un bâtiment vide. Restent modifiables les notes, la photo,
+     *     l'employé, le fournisseur. Pour le reste : rouvrir.
+     *   • Date d'arrivée APRÈS un événement déjà consigné : l'âge, l'eau et
+     *     l'énergie du lot se recalculaient sur une vie qu'il n'a pas eue.
+     */
+    private function protegerLeBilan(Batch $batch, array $payload): void
+    {
+        $jour = fn ($v) => $v ? \Carbon\Carbon::parse($v)->toDateString() : null;
+
+        if (! $batch->accepteImputation() && $batch->status !== Batch::STATUS_ANNULE) {
+            $change = [
+                'buy_price_per_unit' => fn ($v) => abs((float) $v - (float) $batch->buy_price_per_unit) > 0.001,
+                'building_id'        => fn ($v) => (int) $v !== (int) $batch->building_id,
+                'arrival_date'       => fn ($v) => $jour($v) !== $jour($batch->arrival_date),
+                'birth_date'         => fn ($v) => $jour($v) !== $jour($batch->birth_date),
+                'type'               => fn ($v) => (string) $v !== (string) $batch->type,
+            ];
+            foreach ($change as $champ => $differe) {
+                if (array_key_exists($champ, $payload) && $payload[$champ] !== null && $differe($payload[$champ])) {
+                    throw ValidationException::withMessages([$champ => __(
+                        'Le lot :code est clôturé, son bilan est arrêté : rouvrez-le pour corriger ce champ.', ['code' => $batch->code],
+                    )]);
+                }
+            }
+        }
+
+        if (! empty($payload['arrival_date']) && $jour($payload['arrival_date']) > $jour($batch->arrival_date)) {
+            $premier = collect([
+                $batch->dailyChecks()->min('check_date'),
+                $batch->eggProductions()->min('production_date'),
+                $batch->healthChecks()->min('intervention_date'),
+            ])->filter()->map($jour)->min();
+
+            if ($premier && $premier < $jour($payload['arrival_date'])) {
+                throw ValidationException::withMessages(['arrival_date' => __(
+                    'Le lot a déjà des saisies le :date : il ne peut pas être arrivé après.', ['date' => \Carbon\Carbon::parse($premier)->format('d/m/Y')],
+                )]);
+            }
+        }
     }
 
     /**

@@ -52,4 +52,23 @@ class CropProtocolCompletion extends Model
     {
         return $this->belongsTo(User::class, 'completed_by');
     }
+
+    /**
+     * Rend au stock ce que l'étape avait consommé. Sur le modèle, pour que tout
+     * chemin qui efface une étape le fasse — supprimer un cycle les effaçait en
+     * base, et l'engrais consommé ne revenait pas.
+     */
+    public function rendreLeStock(): void
+    {
+        if (! $this->consumed_stock_id || (float) $this->quantity <= 0) {
+            return;
+        }
+
+        if ($stock = Stock::find($this->consumed_stock_id)) {
+            \App\Services\StockIntegrationService::syncMovement(
+                $stock->item_name, $stock->category, (float) $this->quantity, 'in',
+                'Annulation consommation itinéraire', $stock->unit
+            );
+        }
+    }
 }
